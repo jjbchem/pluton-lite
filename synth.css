@@ -50,6 +50,7 @@ main.view { max-width: 1680px; padding: 4px 28px 60px; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .stack.lg { gap: 16px; }
 .grow { flex: 1; min-width: 0; }
+.mt { margin-top: 16px; }
 .mb { margin-bottom: 16px; }
 .muted { color: var(--muted); }
 .faint { color: var(--faint); }

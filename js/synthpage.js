@@ -2,7 +2,7 @@
 import synth from './pages/synth.js';
 import { h, icon, clear, store } from './ui.js';
 
-const NAV = [['index.html#now', 'Today', 'home'], ['index.html#weather', 'Weather', 'cloud'], ['index.html#launches', 'Launches', 'rocket'], ['index.html#sky', 'Sky', 'sky'], ['synth.html', 'Synth', 'synth'], ['index.html#more', 'More', 'more']];
+const NAV = [['index.html#now', 'Today', 'home'], ['index.html#weather', 'Weather', 'cloud'], ['index.html#launches', 'Launches', 'rocket'], ['index.html#sky', 'Sky', 'sky'], ['cams.html', 'Cams', 'webcam'], ['synth.html', 'Synth', 'synth'], ['index.html#more', 'More', 'more']];
 const view = document.getElementById('view'), head = document.getElementById('head'), nav = document.getElementById('nav');
 nav.append(...NAV.map(([href, l, i]) => h('a' + (i === 'synth' ? '.on' : ''), { href, 'data-c': 'orange', 'aria-current': i === 'synth' ? 'page' : null }, icon(i, 22), h('span', l))));
 

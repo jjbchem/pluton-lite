@@ -1,4 +1,4 @@
-// The few helpers the Synth's pages need, under the same names as in Pluton. Text always goes in with textContent; only these icons are markup.
+// The few helpers the Synth and Live Cams pages need, under the same names as in Pluton. Text always goes in with textContent; only these icons are markup.
 // Pluton keeps saved sounds on the computer; here they stay in this phone's own storage and are never sent anywhere.
 const ICONS = {
   home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/>',
@@ -7,6 +7,14 @@ const ICONS = {
   sky: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M5.600 18.400L7 17M17 7l1.400-1.400"/>',
   more: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   synth: '<circle cx="12" cy="12" r="9"/><path d="M6 12c1.2-4.2 2.8-4.2 4 0s2.8 4.2 4 0 2.4-3.4 4-1.2"/>',
+  webcam: '<circle cx="12" cy="10" r="7"/><circle cx="12" cy="10" r="2.6"/><path d="M12 17v3M7.5 21h9"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  layers: '<path d="m12 3.5 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5M3 16l9 4.5 9-4.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/>',
+  star: '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z"/>',
+  expand: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
+  link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
   spark: '<path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
@@ -62,7 +70,25 @@ export const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(PRE + k)) ?? d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(PRE + k, JSON.stringify(v)); } catch (e) { throw new Error('This phone has no room left to save that'); } },
 };
+// Live Cams: the lists build.py carried over. Everything about one camera sits in its network's own file, fetched when you first press one.
+const files = {}, file = (name) => (files[name] = files[name] || fetch(`cams/${name}.json`).then((r) => { if (!r.ok) throw new Error('The camera list didn’t load'); return r.json(); }).catch((e) => { delete files[name]; throw navigator.onLine === false ? new Error('You’re offline, so the cameras can’t load') : e; }));
+async function camera(q) {
+  const src = q.get('src'), id = q.get('id'), [map, list] = await Promise.all([file('map'), file(src)]), s = map.sources[src];
+  let r = list[id]; if (!r && src === 'yt') { const k = Object.keys(list).find((x) => list[x].name === q.get('name')); r = k && list[k]; }
+  if (!r) throw new Error('This camera isn’t on the list any more');
+  r = { name: q.get('name'), ...r, id, src, credit: r.by || s.credit, site: s.site, every: s.every };
+  if (src === 'riv') {   // this network renames every picture: ask it for the newest
+    const f = await fetch(`https://api.waterdata.usgs.gov/nims/v0/listFiles?camId=${encodeURIComponent(id)}&limit=1&recent=true`, { referrerPolicy: 'no-referrer' }).then((x) => x.json()).catch(() => []);
+    if (f[0]) r.img = `https://usgs-nims-images.s3.amazonaws.com/720/${encodeURIComponent(id)}/${encodeURIComponent(f[0])}`; r.page = `https://apps.usgs.gov/hivis/camera/${encodeURIComponent(id)}`;
+  }
+  if (r.yt) {   // streams come and go: ask YouTube about this one first
+    r.page = `https://www.youtube.com/watch?v=${r.yt}`; const ok = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(r.page)}`, { referrerPolicy: 'no-referrer' }).then((x) => x.status).catch(() => 200);
+    if (ok === 401 || ok === 403) r.embed = false; else if (ok >= 400 && ok < 500) { r.gone = true; r.page = `https://www.youtube.com/results?search_query=${encodeURIComponent(r.name + ' live')}`; }
+  }
+  return r;
+}
 export const api = {
+  get: async (url) => { const [p, q] = url.split('?'); return p.endsWith('/one') ? camera(new URLSearchParams(q)) : file('map'); },
   list: async (table) => store.get(table, []),
   save: async (table, row) => { const all = store.get(table, []), id = row.id || Date.now(); store.set(table, [...all.filter((x) => x.id !== id), { ...row, id }]); return { ...row, id }; },
   del: async (table, id) => store.set(table, store.get(table, []).filter((x) => x.id !== id)),
@@ -110,6 +136,8 @@ export function confirmBox(title, text, yes = 'Delete', danger = true) {
     ], { onClose: () => res(false) });
   });
 }
+
+export function empty(iconName, title, sub, action) { return h('div.empty', icon(iconName), h('div.t', title), sub ? h('div.small', sub) : null, action ? h('div.mt', action) : null); }
 
 export function input(value, attrs = {}) { return h('input', { value: value ?? '', ...attrs }); }
 export function seg(options, value, onchange) {
