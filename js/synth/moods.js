@@ -28,8 +28,25 @@ export const FORMS = [   // how a song is laid out: [name, what it is]. The step
   ['Steady', 'Finds a groove and keeps adding to it'],
   ['Downhill', 'Peaks early, then slowly comes apart'],
   ['Never loud', 'Gentle all the way, no peak'],
+  ['One take', 'Opens up, slams shut, then one enormous climb that stays at the top'],
 ];
+export const STYLES = [   // what kind of song: [name, what it is]. Each is written out in styles.js
+  ['Any kind', 'A different kind each time'],
+  ['Original', 'Drones and one slow melody. Older song numbers play exactly as they did'],
+  ['Cinematic', 'A few enormous chords, and a filter that opens for minutes'],
+  ['Voyager', 'Fast running patterns that slowly turn into other ones'],
+  ['Starfield', 'Bright bells and voices, almost no low notes'],
+  ['Cathedral', 'An organ and a choir, a new chord every bar'],
+  ['Night drive', 'A bass that never stops, chords off the beat, a big tune'],
+  ['Machine', 'Low, heavy and dark, one riff over and over'],
+  ['Carousel', 'A crooked music box, counted in threes'],
+  ['Storm', 'Sirens, thunder, wild runs, and keys that jump'],
+];
+export const MOMENTS = [['boom', 'Boom', 'A huge hit and a wall of brass, on the next bar'], ['rise', 'Build', 'Two bars that climb out of nowhere'], ['key', 'Jump key', 'The whole song leaps to another key'], ['run', 'Flurry', 'A shower of fast notes']];   // the page's buttons for a song
 const BAG = [1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9];   // how often each comes up under Any layout
 export const chance = (seed) => { let s = (Math.imul(seed >>> 0 || 1, 2654435761) ^ 0x5bd1e995) >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 export const drawForm = (r, recent = []) => { const bag = BAG.filter((f) => !recent.includes(f)); return bag[Math.floor(r() * bag.length)]; };
-export const firstForm = (seed) => drawForm(chance(seed));   // the layout a song's number starts with
+const BAG2 = [...BAG, 10, 10], KINDBAG = [2, 2, 3, 4, 5, 6, 7, 8, 9, 9];   // the newer kinds of song also know One take
+export const drawForm2 = (r, style, recent = []) => { if (style === 2 && !recent.includes(10) && r() < 0.5) return 10; const bag = BAG2.filter((f) => !recent.includes(f)); return bag[Math.floor(r() * bag.length)]; };
+export const styleOf = (seed) => { const r = chance(seed * 31 + 5); r(); return KINDBAG[Math.floor(r() * KINDBAG.length)]; };   // the kind a song's number gets under Any kind
+export const firstForm = (seed, style = 1) => (style > 1 ? drawForm2(chance(seed), style) : drawForm(chance(seed)));   // the layout a song's number starts with

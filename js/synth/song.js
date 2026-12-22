@@ -16,7 +16,9 @@
 //    and the build-ups. With the chords yours it follows your pick within a second, keeps to chords that fit the key, and stays in one key.
 //  - Your keys have their own way out (engine.hand): never dulled or buried by the drones, and as loud against the song as Key influence says.
 //  - It listens to itself: too loud, too quiet, too harsh or too boomy gets corrected as it plays.
-import { MOODS, LENGTHS, KINDS, KEYSOUNDS, MIX, FORMS, chance, drawForm } from './moods.js';
+import { MOODS, LENGTHS, KINDS, KEYSOUNDS, MIX, FORMS, STYLES, chance, drawForm, drawForm2, styleOf } from './moods.js';
+import { Arranger, styled, paceOf, modesOf } from './styles.js';
+import { Band } from './band.js';
 import { PARAMS, INDEX, SCALES, FX, toPos, toValue, noteToHz } from './spec.js';
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), lerp = (a, b, t) => a + (b - a) * t;
@@ -36,7 +38,7 @@ export function rough(a, b) { const l = clamp(Math.round(Math.min(a, b)), LO, HI
 export function clash(note, held) { let s = 0; for (const h of held) { const d = Math.abs(Math.round(note - h)), k = d % 12; s += rough(note, h) + (k === 1 ? 0.9 : k === 11 ? (d > 12 ? 0.25 : 0.45) : k === 6 ? 0.35 : 0) + (d > 0 && d < 7 && Math.min(note, h) < 48 ? 0.8 : 0); } return s; }
 
 // ---------------------------------------------------------------- moods and voices
-export { MOODS, LENGTHS, KINDS, FORMS };
+export { MOODS, LENGTHS, KINDS, FORMS, STYLES };
 const M = Object.fromEntries(SCALES.map((s, i) => [s[0], i]));
 const FAMILY = [null, ['Minor', 'Dorian', 'Phrygian'], ['Major', 'Lydian']];   // 0 = whatever the mood likes, 1 = minor, 2 = major
 const L = (shape, detune, sub, attack, release, sustain, glide) => ({ shape, detune, sub, attack, release, sustain, glide });
@@ -66,6 +68,7 @@ const SHAPES = [null,
   [['groove', 5, 8, [0.28, 0.4], 'figure'], ['groove', 6, 9, [0.42, 0.55]], ['groove', 6, 9, [0.55, 0.68]], ['bare', 3, 5, 0, 0, 0.7], ['groove', 5, 8, [0.62, 0.8]], ['peak', 6, 10, [0.9, 0.96]], ['groove', 4, 7, [0.6, 0.42]], ['release', 3, 5, [0.42, 0.2]]],
   [['gather', 4, 6, [0.3, 0.55]], ['rise', 4, 6], ['breath', 0, 0, 0, 0, 0.7], ['peak', 9, 13], ['groove', 6, 9, [0.72, 0.5]], ['release', 5, 8, [0.5, 0.26]], ['drift', 5, 8], ['bare', 4, 7, [0.2, 0.14]]],
   [['drift', 6, 10], ['wave', 6, 9, [0.2, 0.42, 0.24]], ['bare', 4, 7], ['groove', 7, 11, [0.3, 0.44]], ['wave', 6, 10, [0.28, 0.55, 0.26]], ['drift', 4, 7, 0, 0, 0.6]],
+  [['gather', 4, 7, [0.14, 0.45]], ['rise', 5, 8, [0.45, 0.85]], ['bare', 5, 8, [0.1, 0.16]], ['gather', 6, 10, [0.16, 0.42]], ['rise', 8, 13, [0.42, 0.95]], ['peak', 14, 20, [0.94, 1]], ['release', 4, 7, [0.7, 0.12]]],
 ];
 const CASTS = {   // who plays: loudness of the low notes and the chords, whether the melody and the running figure join in
   full: {}, solo: { chords: 0.3, melody: 1, pulse: 0, bass: 0.75 }, pads: { melody: 0, pulse: 0 }, figure: { melody: 0, pulse: 1, chords: 0.75, bass: 0.7, lift: 1.8 }, low: { melody: 0, pulse: 0, chords: 0.7, bass: 0.95 }, duet: { melody: 1, pulse: 1, chords: 0.7 }, high: { bass: 0, pulse: 1, lift: 1.35 },   // lift: the figure comes forward when it carries the part
@@ -82,15 +85,15 @@ class Ears {   // hears the finished sound (before your volume): loudness withou
 }
 
 export class Song {
-  constructor(engine, { seed = 1, mood = 0, wild = 0.5, pace = 0.5, length = 0, fresh = false, hands = null, mix = null, family = 0, form = 1 } = {}) {
+  constructor(engine, { seed = 1, mood = 0, wild = 0.5, pace = 0.5, length = 0, fresh = false, hands = null, mix = null, family = 0, form = 1, style = 1 } = {}) {
     this.e = engine; this.sr = engine.sr; this.s = (seed >>> 0) || 1; this.seed = seed; this.wild = clamp(wild, 0, 1); this.pace = clamp(pace, 0, 1); this.length = length;
     for (let i = 0; i < 8; i++) this.r();
     this.mood = MOODS[mood] || MOODS[0]; this.bpm = lerp(this.mood[2], this.mood[3], this.r()); this.beat = 60 / this.bpm * this.sr; this.bar = this.beat * 4;
-    this.family = FAMILY[family] ? family : 0; this.mode = M[this.of(this.modes())]; this.root = Math.floor(this.r() * 12);
+    this.family = FAMILY[family] ? family : 0; this.style = style ? (STYLES[style] ? style : 1) : styleOf(seed); this.st = styled(this.style); if (this.st) { const [a, b] = paceOf(this.style); this.bpm = lerp(a, b, this.r()); this.beat = 60 / this.bpm * this.sr; this.bar = this.beat * 4; } this.raise = null; this.mode = M[this.of(this.modes())]; this.root = Math.floor(this.r() * 12);
     this.ears = new Ears(this.sr); engine.ears = this.ears; this.mine = new Set(); this.aim = new Map(); this.moved = new Map(); this.log = [];
     this.t = 0; this.ctl = 0; this.ev = []; this.d = [0, 1, 2, 3].map(() => ({ note: null, want: null, on: false })); this.bass = 0; this.lead = [0, 1].map(() => ({ look: null, to: null }));
     this.trim = -5; this.tint = { bright: 0, space: 0, move: 0, grit: 0, thick: 0, soft: 0 }; this.dull = 0; this.thin = 0; this.kick = 0; this.cycle = 0; this.falseDawn = true; this.done = false; this.xq = []; this.x = [0, 0]; this.recent = []; this.chordAge = 0; this.role = ''; this.lastLead = 0; this.air = 0; this.you = { keys: !!(hands && hands.keys), chords: !!(hands && hands.chords) }; this.mystep = 0; this.hurry = 0; this.mix = { ...MIX }; engine.hand = { look: [null, null], lv: [1, 1], gain: 1, room: 1, open: 1, ring: 1 };
-    this.theme = this.makeTheme(); this.pal = this.blend(); this.options(mix || {}); this.progs = []; this.bars = 0; this.text = '';
+    this.arr = null; if (engine.band) engine.band.calm(); this.theme = this.makeTheme(); this.pal = this.blend(); this.options(mix || {}); this.progs = []; this.bars = 0; this.text = '';
     this.form = FORMS[form] ? form : 0; this.fr = chance(seed); this.forms = []; this.plan = []; this.makePlan(); this.i = -1; this.e0 = 0; this.energy = 0;
     this.begin(fresh);
   }
@@ -111,7 +114,7 @@ export class Song {
   // ---- the shape of the whole piece
   layOut() {   // any layout but the plain Classic. Its chance is its own, so the theme and the sounds stay the number's
     const r = this.fr, slow = lerp(1.7, 0.65, this.pace), out = [], one = () => {
-      const f = this.form || drawForm(r, this.forms.slice(-4)); this.forms.push(f); let end = out.length ? out[out.length - 1].arc.at(-1) : 0;
+      const f = this.form || (this.st ? drawForm2(r, this.style, this.forms.slice(-4)) : drawForm(r, this.forms.slice(-4))); this.forms.push(f); let end = out.length ? out[out.length - 1].arc.at(-1) : 0;
       for (const [kind, a = 1, b = 1, arc, cast, odds] of SHAPES[f]) {
         if (odds && r() > odds) continue; const s = { kind, f, bars: kind === 'breath' ? 1 : (a + r() * (b - a)) * slow, arc: [...(arc || ARC[kind])] };
         if (['gather', 'groove', 'rise', 'wave'].includes(kind) && end) s.arc[0] = lerp(s.arc[0], end, 0.7); end = s.arc.at(-1);   // each part picks up where the last one left off
@@ -143,6 +146,7 @@ export class Song {
     if (!fresh) { for (let i = 1; i <= 6; i++) this.to(`d${i}.level`, 0, 0.9); this.to('v1.level', 0, 0.9); this.to('v2.level', 0, 0.9); this.now('seq.on', 0); this.to('x1.mix', 0, 1.4); }
   }
   setUp() {   // while silent: every switch and menu to a known place
+    this.e.band = this.st ? new Band(this.sr, this.seed) : null; if (this.st) { this.trim = 0; this.arr = new Arranger(this, this.style); const s = this.arr.st; this.e.band.echo((s.echo || 0.75) * this.beat, s.fb || 0.4); }
     const n = (o) => { for (const k in o) this.now(k, o[k]); };
     for (let i = 1; i <= 4; i++) { n({ [`d${i}.level`]: 0, [`d${i}.hold`]: 1, [`d${i}.bend`]: 0, [`d${i}.fade`]: 0.5, [`d${i}.tangle`]: 0, [`d${i}.mask`]: 31 }); for (let k = 1; k <= 5; k++) this.now(`d${i}.t${k}`, 0); }
     for (const i of [5, 6]) n({ [`d${i}.level`]: 0, [`d${i}.hold`]: 1, [`d${i}.bend`]: 0 });
@@ -184,7 +188,7 @@ export class Song {
     if (you.chords && !was.chords) this.mystep = this.fifthOK(this.step || 0) ? this.step || 0 : 0;
   }
   // ---- minor or major, at any moment: the third-related key made of the very same notes, so nothing still ringing turns sour
-  modes() { const f = FAMILY[this.family], l = this.mood[1]; if (!f) return l; const both = l.filter((m) => f.includes(m)); return both.length ? both : f; }
+  modes() { const f = FAMILY[this.family], own = this.st ? modesOf(this.style) : null, both_ = own && this.mood[1].filter((m) => own.includes(m)), l = own ? (both_.length ? both_ : own) : this.mood[1]; if (!f) return l; const both = l.filter((m) => f.includes(m)); return both.length ? both : f; }
   turn(family) {
     if (!(family in FAMILY) || family === this.family) return; this.family = family; const f = FAMILY[family]; if (!f || f.includes(SCALES[this.mode][0])) return;
     const set = (r, m) => SCALES[m][1].map((c) => (r + c / 100) % 12).sort((a, b) => a - b).join(), was = set(this.root, this.mode), liked = this.modes(); let best = null, top = 1e9;
@@ -192,11 +196,12 @@ export class Song {
     if (!best) return; [this.root, this.mode] = best; if (this.i < 0) return;
     this.now('root', this.root); this.now('scale', this.mode); this.mystep = 0; if (!this.prog || !this.prog.every((x) => this.fifthOK(x))) this.prog = [0]; this.show = 14; this.move(0);
   }
-  pads() { const out = []; for (let s = 0; s < this.scale().length; s++) if (this.fifthOK(s)) out.push(s); return out; }   // chords with a true fifth: the ones that rest
+  pads() { const kept = this.raise; this.raise = null; const out = []; for (let s = 0; s < this.scale().length; s++) if (this.fifthOK(s)) out.push(s); this.raise = kept; return out; }   // chords with a true fifth: the ones that rest
   pick(step) {
     if (!this.you.chords || this.i < 0 || !this.pads().includes(step)) return; this.mystep = step; if (step !== this.step) this.move(step);
   }
   move(step) {   // to a new chord, now
+    if (this.arr) { this.step = step; this.arr.retouch(); return; }
     this.hurry = 2.5; this.chord(step, 0, true); const tones = [this.nextBass != null ? this.nextBass : this.d[this.bass].note, this.d[2].want, this.d[3].want].filter((n) => n !== null), soon = this.t + 0.5 * this.sr; if (this.you.keys) return;
     // what was already lined up: the running figure restarts on the new chord, melody notes that would rub move to the nearest that fits
     this.ev = this.ev.filter((e) => e.v === 0 || e.n === null); if (this.role === 'pulse' && this.sec.kind !== 'breath' && this.sec.kind !== 'prep') { this.pulse(this.nextBar - this.bar, soon, tones); }
@@ -209,15 +214,16 @@ export class Song {
   plucked() { const v = this.pal.lead; return { ...v, attack: 0.012, release: 0.55, sustain: 0.25, glide: 0, sub: v.sub * 0.4, shape: Math.min(0.5, v.shape) }; }
 
   // ---- notes
-  scale() { return SCALES[this.mode][1]; }
+  scale() { return this.raise || SCALES[this.mode][1]; }
   pitch(step, base) { const c = this.scale(), n = c.length, o = Math.floor(step / n); return base + o * 12 + c[step - o * n] / 100; }
   home(lo) { let n = this.root; while (n < lo) n += 12; return n; }   // the root at or above a note
   fifthOK(step) { const n = this.scale().length; return Math.round(this.pitch(step + 4, 0) - this.pitch(step, 0)) === 7 && n === 7; }
   held() {   // the notes the harmony is made of: what sounds now, or, when you choose the chords, what it is moving to
+    if (this.arr && this.arr.tones.length) return this.arr.held();
     if (this.you.chords && this.d[2].want !== null) return [this.nextBass != null ? this.nextBass : this.d[this.bass].note, this.d[2].want, this.d[3].want].filter((n) => n !== null);
     return this.ringing();
   }
-  ringing() { return this.d.filter((d) => d.on && d.note !== null).map((d) => d.note); }
+  ringing() { if (this.arr && this.arr.tones.length) return this.arr.held(); return this.d.filter((d) => d.on && d.note !== null).map((d) => d.note); }
   makeTheme() {   // write a dozen or so, keep the best
     let best = null, top = -1e9;
     for (let k = 0; k < 14; k++) {
@@ -305,11 +311,12 @@ export class Song {
 
   // ---- energy into sound
   colour(E, at) {
+    const A = this.arr, sd = A ? A.st.drones : null; if (A) this.mixBand(E);
     const p = this.pal, k = this.sec.kind, g = this.wild, dark = this.mood[4] + [0, -0.08, 0.15][this.family], quick = this.kick > 0, s = (x) => (at ? 0.01 : quick ? Math.min(x, 0.35) : x), hs = (x, y) => (this.hurry > 0 ? Math.min(x, y) : x), hush = k === 'breath' || k === 'end' && E < 0.05;
     const T = this.tint, grit = T.grit + Math.max(0, this.mix.power - 0.5) * 0.7, oct = T.bright * 1.5 + (E - 0.4) * lerp(1.7, 2.6, g) + dark - this.dull * 1.6 - (hush ? 1.1 : 0), cut = 120 + clamp(p.f[0] * Math.pow(2, oct), 20, 6300);
     this.to('f1.cut', cut, s(3)); this.to('f2.cut', Math.min(7000, cut * 1.35), s(3)); const res = Math.min(0.55, p.f[1] * (1.1 - 0.45 * E)); this.to('f1.res', res, 4); this.to('f2.res', res * 0.95, 4);
     const dr = clamp(p.f[2] * (0.55 + E * (0.5 + 0.5 * g)) + grit * 0.3, 0, 0.8); this.to('f1.drive', dr, 4); this.to('f2.drive', dr, 4); this.to('dirt', Math.max(0, E - 0.82) * g * 0.9 + Math.max(0, grit) * 0.22, 3);
-    const live = (i) => this.d[i].on && !hush, mb = this.part('bass') * this.who('bass'), mc = this.part('chords') * this.who('chords'), mm = this.part('melody'), bass = (0.5 + 0.2 * E) * (1 - this.thin * 0.45) * mb;
+    const live = (i) => this.d[i].on && !hush, mb = this.part('bass') * (sd ? sd[0] : this.who('bass')), mc = this.part('chords') * (sd ? sd[1] : this.who('chords')), mm = this.part('melody'), bass = (0.5 + 0.2 * E) * (1 - this.thin * 0.45) * mb;
     for (const i of [0, 1]) this.to(`d${i + 1}.level`, live(i) ? bass : k === 'breath' && this.d[i].on ? 0.22 * mb : 0, live(i) ? hs(s(3), 0.8) : k === 'breath' ? 0.8 : hs(2.2, 0.6));
     this.to('d3.level', live(2) ? (0.3 + 0.26 * E) * mc : 0, live(2) ? hs(s(4), 0.8) : k === 'breath' ? 0.9 : hs(1.6, 0.35)); this.to('d4.level', live(3) ? (0.24 + 0.3 * E) * mc : 0, live(3) ? hs(s(5), 0.8) : k === 'breath' ? 0.9 : hs(1.6, 0.35));
     for (let i = 1; i <= 4; i++) { this.to(`d${i}.shape`, clamp(p.dr[0] * (i > 2 ? 0.7 : 1) + (E - 0.4) * 0.16, 0, 0.72), 6); this.to(`d${i}.spread`, clamp(Math.min(i > 2 ? 0.4 : 0.34, p.dr[1] * (0.85 + 0.3 * E)) + T.thick * 0.14, 0.02, 0.5), 6); this.to(`d${i}.drift`, clamp(Math.min(0.42, p.dr[2]) + T.move * 0.25, 0, 0.6), 6); }
@@ -319,7 +326,13 @@ export class Song {
     this.to('d5.tone', 0.34 + 0.16 * E, 4); this.to('d5.level', !hush && this.d[this.bass].on && near + 24 === this.get('d5.pitch') && E < 0.6 ? p.cl * 0.9 * mc : 0, 5);
     const up = k === 'rise' ? this.along * this.along : 0; if (this.get('d6.level') < 0.02) { this.now('d6.pitch', 101); this.now('d6.ratio', 0.37); this.now('d6.cross', 0.35); } this.to('d6.level', up * (0.16 + 0.16 * g), k === 'rise' ? 1.2 : 0.25); this.to('d6.tone', 0.2 + 0.42 * up, 1);
     const sp = Math.pow(3, T.move); this.to('l1.rate', p.w[0] * (1 + E) * sp, 8); this.to('l2.rate', p.w[1] * (1 + E) * sp, 8); this.to('width', clamp(0.72 + 0.23 * E + T.thick * 0.25, 0, 1), 6);
-    const w1 = this.xq.some((q) => q.slot === 0) ? 0 : (this.x[0] === 9 ? 0.42 : this.x[0] === 7 || this.x[0] === 8 ? 0.36 : 0.3) * (1.1 - 0.35 * E) * (1 + T.space * 0.5), w2 = this.xq.some((q) => q.slot === 1) ? 0.05 : clamp(0.62 - 0.17 * E + T.space * (T.space > 0 ? 0.25 : 0.45), 0.05, 0.9); this.to('x1.mix', w1, 3); this.to('x2.mix', w2 + (hush ? 0.1 : 0), 3);
+    const w1 = this.xq.some((q) => q.slot === 0) ? 0 : (this.x[0] === 9 ? 0.42 : this.x[0] === 7 || this.x[0] === 8 ? 0.36 : 0.3) * (1.1 - 0.35 * E) * (1 + T.space * 0.5), w2 = this.xq.some((q) => q.slot === 1) ? 0.05 : clamp(0.62 - 0.17 * E + T.space * (T.space > 0 ? 0.25 : 0.45), 0.05, 0.9); this.to('x1.mix', A ? w1 * A.st.x1 : w1, 3); this.to('x2.mix', (A ? clamp(w2 * A.st.air, 0.05, 0.75) : w2) + (hush ? 0.1 : 0), 3);
+  }
+  mixBand(E) {   // the band follows the energy too: how open its filters are, how rough, how loud each player is
+    const b = this.e.band, s = this.arr.st, T = this.tint, k = this.sec.kind, m = this.part('melody'), [lo, hi] = s.sweep || [-1.1, 1.3], g = lerp(0.7, 1.15, this.wild); if (!b) return;
+    const want = s.open + lerp(lo, hi, E) * g + T.bright * 1.3 - this.dull * 1.5 + this.mood[4] * 0.6, shut = want < b.open - 0.8; b.open += (want - b.open) * (shut ? 0.09 : 0.03);   // opens slowly, slams shut
+    b.grit = clamp((s.grit || 0) * E + Math.max(0, T.grit) * 0.4 + Math.max(0, this.mix.power - 0.5) * 0.5, 0, 1); b.soft = Math.max(0, T.soft); b.throb = (s.throb || 0) * (k === 'peak' ? 0.4 : 1) * (1 + Math.max(0, T.move)); b.wave = 1 / this.bar;
+    const p = { lead: m, seq: m * 0.9 * (1 - this.dull * 0.25), bells: m * 0.9 * (1 - this.dull * 0.45), chords: this.part('chords'), bass: this.part('bass') * (1 - this.thin * 0.45) }; for (const r in p) b.aim[r] = p[r];
   }
 
   morph() {   // a new voice, a new effect, sometimes a new key
@@ -347,6 +360,7 @@ export class Song {
       const c = CASTS[s.cast]; if (k === 'peak' && (this.plan[this.i - 1] || {}).kind !== 'breath') this.journey(); if (!this.pat || k !== 'rise' && k !== 'peak') this.pat = FIGURES[Math.floor(s.dice * 997) % FIGURES.length];
       if (c && c.pulse !== undefined && !this.you.keys) { const p = c.pulse ? 'pulse' : ''; if (p !== this.role) { this.role = p; this.dress(1, p ? this.plucked() : { ...this.pal.lead, attack: 0.02, sustain: 0.2, shape: 0.05, sub: 0, glide: 0, release: 2.5 }); } }
     }
+    if (this.arr) { if (!first && (k === 'drift' || k === 'bare' && s.dice < 0.6)) this.arr.morph(); this.role = ''; this.arr.section(k, s); }
     this.step = undefined; this.log.push({ t: this.t / this.sr, kind: k, text: this.text });
   }
   modulate() {   // a neighbouring key, chosen so what still rings belongs to it
@@ -354,12 +368,14 @@ export class Song {
     for (const m of this.modes()) for (let r = 0; r < 12; r++) { if (r === this.root) continue; const s = new Set(SCALES[M[m]][1].map((c) => (r + c / 100) % 12)), same = [...s].filter((x) => have.has(x)).length; if (same >= 5 && keep.every((x) => s.has(x)) && !(M[m] === this.mode && r === this.root)) opts.push([r, M[m]]); }
     if (!opts.length) return; const [r, m] = this.of(opts); this.root = r; this.mode = m; this.now('root', r); this.now('scale', m); this.d[2].want = this.d[3].want = null; this.d[2].on = this.d[3].on = false; this.keyed = (this.keyed || 0) + 1;
   }
+  big(what) { if (this.arr && this.i >= 0) this.arr.ask(what); }   // the page's buttons: a big moment on the next bar
   rest() { this.ev = []; for (const i of [0, 1]) this.e.note(i, null); }
   steer(t) { const s = this.tint.soft; for (const k in this.tint) if (Number.isFinite(t[k])) this.tint[k] = clamp(t[k], -1.5, 1.5); if (s !== this.tint.soft) for (const i of [0, 1]) if (!this.lead[i].to) this.lead[i].to = this.lead[i].look; }
   skip() { if (this.i < 0) return; if (this.sec.kind === 'breath') return; this.rest(); this.sec.len = this.t - this.sec.at; }
 
   onBar() {
     const k = this.sec.kind, b = this.secBar, left = this.sec.bars - b;
+    if (this.arr) { this.arr.bar(b, left); this.last = this.step; this.secBar++; this.bars++; return; }
     if (this.you.chords) { if (this.step !== this.mystep) this.chord(this.mystep, 0); } else {
     const x = this.mix.change; this.since = (this.since || 0) + 1;
     if (Math.abs(x - 0.5) > 0.02) {   // Chord changes: held for good at the left, a new one every bar at the right
@@ -406,14 +422,14 @@ export class Song {
       for (const i of [0, 1]) if (this.lead[i].to && this.e.vo[i].env < 0.03) this.wear(i);
       const q = this.xq[0]; if (q) { const id = `x${q.slot + 1}`; q.t += dt; if (this.get(`${id}.mix`) < (q.slot ? 0.08 : 0.012) || q.t > 14) { this.now(`${id}.type`, q.type); 'abc'.split('').forEach((c, i) => this.now(`${id}.${c}`, clamp(q.k[i], 0, 1))); this.xq.shift(); } }
       // listening: hold the loudness to the curve, take the edge off harshness, thin out a boomy bass
-      const aim = -19 + 11 * this.energy, heard = this.ears.db + this.trim, quiet = s.kind === 'breath' || s.kind === 'end' || heard < -50; if (!quiet) this.trim = clamp(this.trim + clamp(aim - heard, -10, 5) * dt * (this.kick > 0 ? 0.45 : s.arc && this.t - s.at < 6 * this.sr ? (heard > aim ? 0.5 : 0.25) : this.t < 12 * this.sr ? 0.3 : 0.14), -16, 8);
+      const lv = this.arr ? this.arr.st.level : [-19, 11], aim = lv[0] + lv[1] * this.energy, heard = this.ears.db + this.trim, quiet = s.kind === 'breath' || s.kind === 'end' || heard < -50; if (!quiet) this.trim = clamp(this.trim + clamp(aim - heard, -10, 5) * dt * (this.kick > 0 ? 0.45 : s.arc && this.t - s.at < 6 * this.sr ? (heard > aim ? 0.5 : 0.25) : this.t < 12 * this.sr ? 0.3 : 0.14), -16, 8);
       this.dull = clamp(this.dull + clamp((this.ears.harsh - 0.085) * 6, -0.25, 1) * dt * 0.35, 0, 1); this.thin = clamp(this.thin + clamp((this.ears.boom - 2.4) * 0.5, -0.3, 1) * dt * 0.25, 0, 1);
       if (s.kind === 'end') this.ending = clamp((this.along - 0.55) / 0.42, 0, 1); this.e.trimT = Math.pow(10, this.trim / 20) * (1 - (this.ending || 0) ** 2);
     }
     this.glide(dt);
   }
   read() {   // for the page: where we are, and which knobs moved
-    const s = this.sec, out = { kind: s.kind, text: this.text, e: this.energy, along: this.along || 0, i: this.i, plan: this.plan.map((p) => (p.arc ? [p.kind, p.bars, p.kind === 'breath' ? 0.3 : p.kind === 'end' ? 0.16 : Math.max(...p.arc) * (p.kind === 'release' ? 0.7 : 1)] : [p.kind, p.bars])), form: this.sec.f || this.plan[0].f || 1, secs: this.t / this.sr, done: this.done, sound: this.pal.name, bpm: this.bpm, pads: this.pads().map((s) => { const c = this.scale(), n = c.length, at = (q) => c[q % n] + 1200 * Math.floor(q / n); return [s, (this.root + c[s] / 100) % 12, Math.round((at(s + 2) - at(s)) / 100) === 3 ? 1 : 0]; }), step: this.you.chords ? this.mystep : this.step, tones: [...new Set(this.held().map((n) => ((Math.round(n) % 12) + 12) % 12))] };
+    const kept = this.raise; this.raise = null; const s = this.sec, out = { kind: s.kind, text: this.text, e: this.energy, along: this.along || 0, i: this.i, plan: this.plan.map((p) => (p.arc ? [p.kind, p.bars, p.kind === 'breath' ? 0.3 : p.kind === 'end' ? 0.16 : Math.max(...p.arc) * (p.kind === 'release' ? 0.7 : 1)] : [p.kind, p.bars])), form: this.sec.f || this.plan[0].f || 1, secs: this.t / this.sr, done: this.done, style: this.style, sound: this.pal.name, bpm: this.bpm, pads: this.pads().map((s) => { const c = this.scale(), n = c.length, at = (q) => c[q % n] + 1200 * Math.floor(q / n); return [s, (this.root + c[s] / 100) % 12, Math.round((at(s + 2) - at(s)) / 100) === 3 ? 1 : 0]; }), step: this.you.chords ? this.mystep : this.step, tones: [...new Set(this.held().map((n) => ((Math.round(n) % 12) + 12) % 12))] }; this.raise = kept;
     if (this.moved.size) { out.set = Object.fromEntries(this.moved); this.moved.clear(); } if (this.newCables) { out.cables = this.newCables; this.newCables = null; } return out;
   }
 }

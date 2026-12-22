@@ -38,7 +38,7 @@ class Charon extends AudioWorkletProcessor {
       if (d.quiet) { if (e.mod) { this.snap2.clear(); this.arp2.clear(); e.mod.calm(); } this.snap.clear(); this.arp.clear(); this.ch.play(null); e.allOff(); }
       if (d.song) { this.ch.play(null); this.fade = 0; this.over = false; if (this.dr) this.dr.set({}); this.song = new Song(e, d.song); }
       if (d.song === null && this.song) { this.song = null; this.snap.clear(); e.allOff(); e.trimT = 0; this.fade = sampleRate * 1.6; }   // fade out, then say so
-      if (d.cut) { this.song = null; this.fade = 0; e.ears = null; e.hand = null; this.snap.clear(); e.allOff(); e.trimT = 1; }
+      if (d.cut) { this.song = null; this.fade = 0; e.ears = null; e.hand = null; e.band = null; this.snap.clear(); e.allOff(); e.trimT = 1; }
       if (d.steer && this.song) this.song.steer(d.steer);
       if (d.feel && this.song) { this.song.wild = d.feel[0]; this.song.pace = d.feel[1]; }
       if (d.hands && this.song) this.song.hands(d.hands);
@@ -54,6 +54,7 @@ class Charon extends AudioWorkletProcessor {
       if (d.strike) { this.steel(); const [i, v, edge] = d.strike; this.snap.act('pan' + i, () => e.pan.hit(i, v, edge)); }
       if (d.metro) this.metro.set(d.metro);
       if (d.skip && this.song) this.song.skip();
+      if (d.big && this.song) this.song.big(d.big);
       if (d.rec === true) this.rec = { l: new Float32Array(16384), r: new Float32Array(16384), n: 0 };
       if (d.rec === false && this.rec) { this.flush(); this.rec = null; this.port.postMessage({ recEnd: true }); }
       if (d.stop) this.dead = true;

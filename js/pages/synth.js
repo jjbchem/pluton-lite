@@ -3,7 +3,7 @@
 import { h, icon, clear, api, toast, saveFile, modal, input, confirmBox, seg } from '../ui.js';
 import { PARAMS, INDEX, OUTS, INS, FX, SCALES, ROOTS, MAX_CABLES, EMPTY, toValue, toPos, clean, cleanPatch, stepToNote, noteToHz } from '../synth/spec.js';
 import { FACTORY } from '../synth/patches.js';
-import { MOODS, LENGTHS, KINDS, KEYSOUNDS, MIX, FORMS, firstForm } from '../synth/moods.js';
+import { MOODS, LENGTHS, KINDS, KEYSOUNDS, MIX, FORMS, STYLES, MOMENTS, firstForm, styleOf } from '../synth/moods.js';
 import { CHORDS, CHORDSOUNDS, chordOf, padsOf } from '../synth/chords.js';
 import { PADS, KITS, BEATS, DRUMS, MAXBARS, cleanBeat } from '../synth/drums.js';
 import { MACROS, FLAT, SOUNDS, BUILD, applyMacros } from '../synth/macros.js';
@@ -387,7 +387,9 @@ export default async function synth(view, ctx) {
   const moodSel = h('select.sy-sel', { 'aria-label': 'Mood', title: 'Changing it while a song plays starts a new one', onchange: () => { cfg.mood = +moodSel.value; keepCfg(); moodSel.blur(); moodTip(); if (song && !song.ending) songStart(); } }, MOODS.map((m, i) => h('option', { value: String(i) }, m[0]))); moodSel.value = String(cfg.mood in MOODS ? cfg.mood : 0);
   const famSeg = seg([[0, 'Mixed'], [1, 'Minor'], [2, 'Major']], cfg.family || 0, (v) => { cfg.family = v; keepCfg(); send({ family: v }); if (song) song.opts.family = v; }); famSeg.title = 'Minor sounds darker and sadder, major brighter and happier. Works while a song plays'; famSeg.setAttribute('aria-label', 'Minor or major');
   const formSel = h('select.sy-sel', { 'aria-label': 'Layout', title: 'How the song is laid out: where it builds, peaks and rests. Changing it while a song plays starts a new one', onchange: () => { cfg.form = +formSel.value; keepCfg(); formSel.blur(); moodTip(); if (song && !song.ending) songStart(); } }, FORMS.map(([n, d], i) => h('option', { value: String(i), title: d }, n))); formSel.value = String(cfg.form in FORMS ? cfg.form : 0);
-  const moodTip = () => { if (!song) songTxt.textContent = `${MOODS[+moodSel.value][5]}. ${FORMS[+formSel.value][1]}.`; };
+  const kindSel = h('select.sy-sel', { 'aria-label': 'Kind of song', title: 'What kind of song it plays. Changing it while a song plays starts a new one', onchange: () => { cfg.style = +kindSel.value; keepCfg(); kindSel.blur(); moodTip(); if (song && !song.ending) songStart(); } }, STYLES.map(([n, d], i) => h('option', { value: String(i), title: d }, n))); kindSel.value = String(cfg.style in STYLES ? cfg.style : 0);
+  const moodTip = () => { if (!song) songTxt.textContent = +kindSel.value ? `${STYLES[+kindSel.value][0]}: ${STYLES[+kindSel.value][1]}.` : `${MOODS[+moodSel.value][5]}. ${STYLES[0][1]}.`; };
+  const bigEl = h('div.sy-hands.sy-moments', h('span.lbl-x', 'Big moments'), MOMENTS.map(([id, label, tip]) => h('button.btn.sm', { type: 'button', title: tip, onclick: (e) => { send({ big: id }); const b = e.currentTarget; b.classList.add('on'); clearTimeout(b.t); b.t = setTimeout(() => b.classList.remove('on'), 900); did('big'); } }, label)));
   const feel = (k, label, tip) => { const d = dial({ label, min: 0, max: 1, def: 0.5 }, () => cfg[k], (v) => { cfg[k] = v; keepCfg(); send({ feel: [cfg.wild, cfg.pace] }); }, { label, tip }); d.paint(); return d; };
   // ---- options: your keys, and how much of each part the song uses
   const slide = (label, lo, hi, get, put, tip, def) => {   // a slider with words at its ends, and its reset button
@@ -462,9 +464,10 @@ export default async function synth(view, ctx) {
   const auto = (el) => { el.classList.add('sy-auto'); return el; };   // only while the drummer plays by itself
   const drumCard = () => card('Drums', 'cyan', [modeSeg, drumSel('kit', KITS, 'Drum kit'), auto(drumSel('beat', BEATS, 'Beat'))], h('div.sy-drums', h('div.sy-drumset', drumBtn, h('div.sy-feel', drumDial('level', 'Loudness', 'How loud the drums are'), drumDial('verb', 'Reverb', 'The room around the drums. All the way down is dry and close, all the way up is a huge hall'), tempoEl)), auto(h('div.sy-beatside', slide('Drum complexity', 'simple', 'complex', () => cfg.drums.busy, (v) => beatOn({ busy: v }), 'Fewer, plainer hits, or more hits, ghost notes and fills', DRUMS.busy), h('div.sy-pads', { role: 'group', 'aria-label': 'Drum pads' }, padEls)))), mineEl);
   function songStart(seed) {
-    const form = +formSel.value, late = (cfg.lately || []).slice(-4); let n = seed || 1 + Math.floor(Math.random() * 99999); if (!seed && !form) for (let i = 0; i < 40 && late.includes(firstForm(n)); i++) n = 1 + Math.floor(Math.random() * 99999);   // not a layout you just heard
-    if (!form) { cfg.lately = [...late, firstForm(n)]; keepCfg(); }
-    const opts = { form, seed: n, mood: +moodSel.value, length: cfg.length, wild: cfg.wild, pace: cfg.pace, hands: hands(), mix: cfg.mix, family: cfg.family || 0 };
+    const form = +formSel.value, kind = +kindSel.value, late = (cfg.lately || []).slice(-4), kinds = (cfg.latelyKinds || []).slice(-5), what = (q) => kind || styleOf(q), roll = () => 1 + Math.floor(Math.random() * 99999); let n = seed || roll();
+    if (!seed) for (let i = 0; i < 200 && (!form && late.includes(firstForm(n, what(n))) || !kind && kinds.includes(styleOf(n))); i++) n = roll();   // not a kind or a layout you just heard
+    if (!form) cfg.lately = [...late, firstForm(n, what(n))]; if (!kind) cfg.latelyKinds = [...kinds, styleOf(n)]; keepCfg();
+    const opts = { form, style: what(n), seed: n, mood: +moodSel.value, length: cfg.length, wild: cfg.wild, pace: cfg.pace, hands: hands(), mix: cfg.mix, family: cfg.family || 0 };
     if (!song) { build(false); clearInterval(buildT); buildT = null; b = 0; leant = {}; buildEl.style.setProperty('--v', 0); song = { before: { name, S: copy(S), M: { ...M }, base, orig } }; }
     yours.clear();
     song.opts = opts; song.ending = false; song.plan = ''; M = { ...FLAT }; base = null; paintM(); name = `Song ${n}`; numEl.value = String(n); if (rec) rec.title = name; upAll();
@@ -498,7 +501,7 @@ export default async function synth(view, ctx) {
   function songUI() {
     handUI(); drumUI(); if (!song) fitKeys(null);
     const on = !!song; clear(songBtn); songBtn.append(icon(on && !song.ending ? 'pause' : 'play', 14), on ? (song.ending ? 'Play a song' : 'Stop') : 'Play a song'); [songBtn2, songBtn3, songBtn4].forEach((b) => b.replaceChildren(...[...songBtn.childNodes].map((x) => x.cloneNode(true)))); steel.retune(); root.classList.toggle('songing', on);
-    skipBtn.disabled = newBtn.disabled = !on || song.ending; lenSel.disabled = on; [rootSel, scaleSel, panKey].forEach((s) => { s.disabled = on; }); if (!on) { clear(arc); arc.append(...['drift', 'gather', 'rise', 'peak', 'release'].map((k) => h('i', { style: { '--w': 1, '--h': HIGHT[k] } }))); moodTip(); }
+    bigEl.hidden = !on || song.ending || song.opts.style < 2; skipBtn.disabled = newBtn.disabled = !on || song.ending; lenSel.disabled = on; [rootSel, scaleSel, panKey].forEach((s) => { s.disabled = on; }); if (!on) { clear(arc); arc.append(...['drift', 'gather', 'rise', 'peak', 'release'].map((k) => h('i', { style: { '--w': 1, '--h': HIGHT[k] } }))); moodTip(); }
   }
   function songNow(m) {
     if (!song || song.ending) return;
@@ -507,7 +510,7 @@ export default async function synth(view, ctx) {
     const plan = JSON.stringify(m.plan); if (plan !== song.plan) { song.plan = plan; clear(arc); m.plan.forEach(([k, bars, high]) => arc.append(h('i', { title: KINDS[k], style: { '--w': bars, '--h': (high || HIGHT[k]).toFixed(2) } }))); }
     [...arc.children].forEach((el, i) => { el.className = i < m.i ? 'past' : i === m.i ? 'now' : ''; el.style.setProperty('--p', i < m.i ? 1 : i === m.i ? m.along.toFixed(3) : 0); });
     drawPads(m.pads, m.step); fitKeys(cfg.handKeys ? m.tones : null);
-    const s = Math.floor(m.secs), t = `${FORMS[m.form][0]} · ${KINDS[m.kind]} · ${m.sound} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (songTxt.textContent !== t) songTxt.textContent = t;
+    const s = Math.floor(m.secs), t = `${m.style > 1 ? STYLES[m.style][0] + ' · ' : ''}${FORMS[m.form][0]} · ${KINDS[m.kind]} · ${m.style > 1 ? '' : m.sound + ' · '}${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (songTxt.textContent !== t) songTxt.textContent = t;
   }
   const rootSel = pick('root'), scaleSel = pick('scale');
   const adv = (el) => { el.classList.add('adv'); return el; }, full = (el) => { el.classList.add('adv', 'full'); return el; }, easy = (el) => { el.classList.add('easy'); return el; };
@@ -565,7 +568,7 @@ export default async function synth(view, ctx) {
     metro.el, swBar, h('div.sy-bar1.both', views, h('button.btn.sm.sy-teach', { type: 'button', onclick: teach }, icon('spark', 14), 'Teach me'), steel.chip, tipBtn, adv(h('button.btn.sm.ghost', { type: 'button', onclick: words }, 'What the words mean')), plate),
     h('section.card.sy-top.both', { dataset: { noreset: '1' } }, powerBtn, h('div.sy-patch', h('div.row', adv(sel), h('button.btn.sm', { type: 'button', title: 'Keep this sound', onclick: save }, 'Save'), undoBtn, panel ? h('button.btn.sm.only-panel', { type: 'button', title: 'Every knob down, every switch off, no cables. Back undoes it', onclick: () => load(EMPTY, ZERO) }, 'All to zero') : '', h('button.btn.sm', { type: 'button', title: 'Rolls a new patch', onclick: surprise }, icon('spark', 14), 'Surprise me'), delBtn), about), h('div.sy-out', scope, peak), knob('volume', { size: 'lg' }), recBtn, resetAll),
     panel ? h('div.gr-wrap', panel.el, side) : '',
-    h('section.card.sy-card.sy-song', { dataset: { c: 'violet' } }, h('div.card-h', h('div.t', 'Song'), h('div.tools', famSeg, moodSel, formSel, lenSel, adv(numEl))), h('div.sy-songrow', songBtn, h('div.sy-journey', arc, songSay), h('div.row', skipBtn, newBtn), h('div.sy-feel', feel('wild', 'Drama', 'How far the peaks rise above the calm'), feel('pace', 'Pace', 'Long slow parts, or quicker changes'))), slides, h('div.sy-hands', h('span.lbl-x', 'You take over'), handBtns, moreBtn), handSay, optBox),
+    h('section.card.sy-card.sy-song', { dataset: { c: 'violet' } }, h('div.card-h', h('div.t', 'Song'), h('div.tools', kindSel, famSeg, moodSel, formSel, lenSel, adv(numEl))), h('div.sy-songrow', songBtn, h('div.sy-journey', arc, songSay), h('div.row', skipBtn, newBtn), h('div.sy-feel', feel('wild', 'Drama', 'How far the peaks rise above the calm'), feel('pace', 'Pace', 'Long slow parts, or quicker changes'))), bigEl, slides, h('div.sy-hands', h('span.lbl-x', 'You take over'), handBtns, moreBtn), handSay, optBox),
     drumCard(), tide.mini, h('div.pd.pd-file', { dataset: { c: 'pink' } }, player.card), tide.cards, steel.cards, nix.cards,
     easy(card('Sounds', 'orange', null, tiles)),
     easy(h('section.card.sy-card', { dataset: { c: 'pink' } }, h('div.card-h', h('div.t', 'Shape it')), h('div.sy-shape', h('div.sy-macros', MACROS.map(big)), buildEl))),

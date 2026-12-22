@@ -175,6 +175,7 @@ export class Engine {
     // In a Song your keys get a lane of their own (hand, set by song.js): past the drones' filters, at a loudness set against the song's. null = off.
     this.hand = null; this.hf = [new Filter(), new Filter()]; this.hgain = 0; this.bg = 1e-4; this.bx = 0; this.duck = 1; this.duckT = 1;
     this.kit = null;   // drums (drums.js), once asked for
+    this.band = null;   // the Song's own players (band.js), only in the newer kinds of song
     this.chords = null;   // chords without a song (chords.js), only while one sounds
     this.pan = null;   // the handpan (pan.js), once asked for
     this.pedal = null;   // Tidepool (chain.js, pedal.js), once asked for
@@ -295,7 +296,7 @@ export class Engine {
     const { p, m, o, ids, patched, cables, amp, aim, sr, vo, seq } = this;
     const shId = ids.d.map((d) => d.shape), vs = [ids.v[0].shape, ids.v[1].shape], sub = [ids.v[0].sub, ids.v[1].sub];
     const l1 = ids.l[0].shape, l2 = ids.l[1].shape, ka = 1 - Math.exp(-1 / sr / 0.004), kg = 0.02, jx = INDEX['joy.x'], jy = INDEX['joy.y'];
-    const relax = 1 - Math.exp(-1 / sr / 0.25), H = this.hand, K = this.kit, P = this.pedal, C = this.chords, N = this.pan, kb = 1 - Math.exp(-2 * Math.PI * 130 / sr), kp = 1 - Math.exp(-1 / sr / 0.5), X = this.x, ra = p[INDEX['ef.attack']], rr = p[INDEX['ef.release']], kfa = 1 - Math.exp(-1 / sr / ra), kfr = 1 - Math.exp(-1 / sr / rr), kd = 1 - Math.exp(-1 / sr / 0.05), ku = 1 - Math.exp(-1 / sr / 0.35);
+    const relax = 1 - Math.exp(-1 / sr / 0.25), H = this.hand, K = this.kit, P = this.pedal, C = this.chords, BA = this.band, N = this.pan, kb = 1 - Math.exp(-2 * Math.PI * 130 / sr), kp = 1 - Math.exp(-1 / sr / 0.5), X = this.x, ra = p[INDEX['ef.attack']], rr = p[INDEX['ef.release']], kfa = 1 - Math.exp(-1 / sr / ra), kfr = 1 - Math.exp(-1 / sr / rr), kd = 1 - Math.exp(-1 / sr / 0.05), ku = 1 - Math.exp(-1 / sr / 0.35);
     for (let i = 0; i < n; i++, this.n++) {
       if (this.n % TICK === 0) this.tick();
       // cables: last sample's outputs into this sample's inputs
@@ -366,6 +367,7 @@ export class Engine {
       o[O.follow] = Math.min(1, this.fol * 1.5); o[O.jx] = clamp(p[jx] + p[INDEX['joy.ox']], -1, 1); o[O.jy] = clamp(p[jy] + p[INDEX['joy.oy']], -1, 1);
       let l = a * this.al + b * this.ar, r = a * this.ar + b * this.al;
       if (this.dirt > 0.001) { l = sat(l * this.dGain) * this.dMake; r = sat(r * this.dGain) * this.dMake; }
+      if (BA) { BA.run(); l += BA.l; r += BA.r; }
       if (H) {   // the song steps back while you play, and your notes join it here
         const q = (l + r) * 0.5; this.bx += (q - this.bx) * kb; this.bg += ((q - this.bx) * (q - this.bx) - this.bg) * kp;
         this.duck += (this.duckT - this.duck) * (this.duckT < this.duck ? kd : ku); const dk = this.duck * (K ? 1 - 0.3 * K.pump * Math.min(1, K.gain) : 1); this.dk = dk; l = l * dk + hl; r = r * dk + hr;

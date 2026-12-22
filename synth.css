@@ -398,6 +398,7 @@ input[type=color] { width: 40px; height: 30px; padding: 2px; border-radius: 6px;
 .sy-bar1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .sy.simple .sy-patch { flex: 0 1 auto; }
 .sy.simple .sy-about { display: none; }
+.sy-moments .btn.on { border-color: var(--c); color: var(--ink); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 45%, transparent); }
 .sy-songrow { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .sy-play1 { min-width: 132px; height: 40px; }
 .sy-journey { flex: 1 1 260px; min-width: 0; }
