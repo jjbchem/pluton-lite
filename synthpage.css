@@ -1,0 +1,10 @@
+/* The Synth's page in Pluton Lite. Its own looks come from synth.css, which build.py picks out of Pluton's stylesheet. */
+:root { --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+* { -webkit-tap-highlight-color: transparent; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+body { height: auto; min-height: 100dvh; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+.head { position: static; height: auto; padding-top: 14px; }
+.head h1::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 10px; vertical-align: 3px; background: var(--c); box-shadow: 0 0 10px var(--c); transform: rotate(45deg); }
+.sy button, .sy .sy-k { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#nav { position: fixed; inset: auto 0 0 0; z-index: 50; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 7px 4px calc(7px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--bg) 90%, transparent); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border-top: 1px solid var(--line); }
+#nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 50px; color: #8f879d; font-size: 11px; font-weight: 600; text-decoration: none; } #nav a.on { color: var(--c); } #nav a.on svg { filter: drop-shadow(0 0 7px var(--c)); }

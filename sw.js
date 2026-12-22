@@ -1,7 +1,8 @@
 // Opens the app without a connection. Always tries the network first, so updates arrive on the next open.
 // Only the app's own files and the two libraries are kept here; live data is kept by js/data.js.
-const CACHE = 'plite-1';
-const SHELL = ['./', 'lite.css', 'js/app.js', 'js/data.js', 'js/sky.js', 'img/icon-180.png', 'manifest.webmanifest'];
+const CACHE = 'plite-2';
+const SYNTH = ['js/pages/synth.js', 'js/pages/synth_learn.js', 'js/pages/synth_metro.js', 'js/pages/synth_pan.js', 'js/pages/synth_pedal.js', 'js/pages/analyzer.js', 'js/synth/ambient.js', 'js/synth/chain.js', 'js/synth/chords.js', 'js/synth/drums.js', 'js/synth/engine.js', 'js/synth/fftview.js', 'js/synth/fftview_worker.js', 'js/synth/fx.js', 'js/synth/macros.js', 'js/synth/metro.js', 'js/synth/moods.js', 'js/synth/palettes.js', 'js/synth/pan.js', 'js/synth/patches.js', 'js/synth/pedal.js', 'js/synth/pedal_menu.js', 'js/synth/snap.js', 'js/synth/song.js', 'js/synth/spec.js', 'js/synth/specview.js', 'js/synth/worklet.js'];   // filled in by build.py
+const SHELL = [...SYNTH, './', 'lite.css', 'js/app.js', 'js/data.js', 'js/sky.js', 'synth.html', 'synth.css', 'synthpage.css', 'js/synthpage.js', 'js/ui.js', 'img/icon-180.png', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x.startsWith('plite-') && x !== CACHE).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {

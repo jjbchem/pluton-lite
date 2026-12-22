@@ -3,7 +3,7 @@
 import * as data from './data.js';
 import * as sky from './sky.js';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 const { store } = data;
 const view = document.getElementById('view'), head = document.getElementById('head'), nav = document.getElementById('nav');
 const state = { place: store.get('place'), units: store.get('units', 'f'), tz: store.get('tz', Intl.DateTimeFormat().resolvedOptions().timeZone) };
@@ -17,7 +17,7 @@ const ICONS = {
   check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', calendar: '<rect x="4" y="5.500" width="16" height="14.500" rx="2"/><path d="M4 10h16M8.500 3.500v4M15.500 3.500v4"/>', bag: '<rect x="3.500" y="8" width="17" height="11.500" rx="2"/><path d="M9 8V6a1.500 1.500 0 0 1 1.500-1.500h3A1.500 1.500 0 0 1 15 6v2M3.500 13h17"/>',
   star: '<path d="M12 4l2.400 5 5.500.700-4 3.800 1 5.500L12 16.300 7.100 19l1-5.500-4-3.800 5.500-.700z"/>', heart: '<path d="M12 20s-7.500-4.700-7.500-10.200A4.200 4.200 0 0 1 12 7.300a4.200 4.200 0 0 1 7.500 2.500C19.500 15.300 12 20 12 20z"/>', wallet: '<rect x="3.500" y="6.500" width="17" height="12.500" rx="2"/><path d="M3.500 10h17M16 14.500h1.500"/>',
   plane: '<path d="M12 3c.900 0 1.400 1.300 1.400 3v3.500l7 4v2l-7-2v4l2 1.500V21L12 20l-3.400 1v-2l2-1.500v-4l-7 2v-2l7-4V6c0-1.700.500-3 1.400-3z"/>', play: '<path d="M8 5.500v13l10.500-6.500z"/>', pause: '<path d="M8 5.500v13M16 5.500v13"/>', refresh: '<path d="M20 11a8 8 0 0 0-14.600-4.500L4 8M4 4v4h4M4 13a8 8 0 0 0 14.600 4.500L20 16M20 20v-4h-4"/>',
-  iss: '<rect x="10" y="9" width="4" height="6" rx="1"/><path d="M10 12H7M17 12h-3M3 8h4v8H3zM17 8h4v8h-4z"/>', moon: '<path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/>', bolt: '<path d="M13 3L5.500 13.500H11L10 21l8-11h-5.500z"/>',
+  synth: '<circle cx="12" cy="12" r="9"/><path d="M6 12c1.200-4.200 2.800-4.200 4 0s2.800 4.200 4 0 2.400-3.400 4-1.200"/>', iss: '<rect x="10" y="9" width="4" height="6" rx="1"/><path d="M10 12H7M17 12h-3M3 8h4v8H3zM17 8h4v8h-4z"/>', moon: '<path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/>', bolt: '<path d="M13 3L5.500 13.500H11L10 21l8-11h-5.500z"/>',
 };
 function icon(name, size = 22) {
   const t = document.createElement('template');
@@ -265,7 +265,7 @@ function more() {
   fill(view, card('magenta', 'Place', 'pin', h('b', state.place.name), placePicker()), card('cyan', 'Units', 'cloud', h('div.seg', unit('f', '°F · mph'), unit('c', '°C · km/h'))),
     h('div.sub', 'On your computer'), lockedGrid(), h('div.locks.one', h('button.lock', { onclick: () => toast('Live planes are next') }, icon('plane'), h('span', 'Planes'), h('em', icon('lock', 11), 'Coming later'))),
     app ? null : card('violet', 'Put it on your home screen', 'home', h('ol', h('li', 'Open this page in Safari.'), h('li', 'Tap Share, then Add to Home Screen.'), h('li', 'Tap Add, then open Pluton from its icon.'))),
-    card('white', 'About', 'star', h('p.soft', 'Pluton Lite shows live public data. It has no account and keeps no records about you. Your place is saved on this phone and sent only to the weather, radar and map services to look up what’s there.'),
+    card('white', 'About', 'star', h('p.soft', 'Pluton Lite shows live public data. It has no account and keeps no records about you. Your place is saved on this phone and sent only to the weather, radar and map services to look up what’s there. The Synth runs on the phone itself, and what you save in it stays here.'),
       h('div.row.wrap', h('button.btn', { onclick: () => { data.store.clearCache(); toast('Fetching everything again'); render(); } }, icon('refresh', 17), 'Refresh everything')), h('div.src', `Version ${VERSION} · KromaKore`),
       h('div.src', 'Open-Meteo · National Weather Service · NOAA · Iowa State · The Space Devs · CelesTrak · Esri')));
 }
@@ -298,7 +298,9 @@ function render() {
   const [k, sub] = location.hash.slice(1).split('/'), key = PAGES[k] ? k : 'now', [title, , c, page] = PAGES[key];
   nav.hidden = false; document.body.dataset.c = c;
   fill(head, h('h1', title), h('a.place', { href: '#more' }, icon('pin', 14), state.place.name));
-  fill(nav, Object.entries(PAGES).map(([q, [l, i, col]]) => h('a' + (q === key ? '.on' : ''), { href: `#${q}`, 'data-c': col, 'aria-current': q === key ? 'page' : null }, icon(i), h('span', l))));
+  const links = Object.entries(PAGES).map(([q, [l, i, col]]) => h('a' + (q === key ? '.on' : ''), { href: `#${q}`, 'data-c': col, 'aria-current': q === key ? 'page' : null }, icon(i), h('span', l)));
+  links.splice(-1, 0, h('a', { href: 'synth.html', 'data-c': 'orange' }, icon('synth'), h('span', 'Synth')));   // a page of its own, see synth.html
+  fill(nav, links);
   scrollTo(0, 0);
   page(sub);
 }
