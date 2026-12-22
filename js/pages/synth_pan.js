@@ -8,8 +8,8 @@ import { ROOTS } from '../synth/spec.js';
 const LOWKEYS = 'asdfghjkl', TOPKEYS = 'qwer', TRAIL = 9000;
 import { resetBtn } from './synth_kit.js';
 
-export function panPage({ cfg, keepCfg, send, power, dial, audio, key, keySel, snapBtn, songBtn, songOn, open: go }) {
-  const O = cfg.pan = { ...PAN, ...AMBIENT, ...cfg.pan, play: 0, here: false }, paints = [], paint = () => paints.forEach((f) => f()), knobs = {}, timers = new Set();
+export function panPage({ cfg, keepCfg, send, power, dial, audio, key, keySel, snapBtn, songBtn, songOn, open: go, wake: sound }) {
+  const O = cfg.pan = { ...PAN, ...AMBIENT, ...cfg.pan, play: 0 }, paints = [], paint = () => paints.forEach((f) => f()), knobs = {}, timers = new Set();
   let from = cfg.panFrom || cfg.panMood || '', open = false, notes = [], glow = [], hits = [], live = null, raf = 0, base = null, seen = 0, hush = false, hot = -1;
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches, led = (on) => 'led ' + (on ? 'c' : 'off');
   const put = (o, own = true) => { Object.assign(O, o); if (own) cfg.panMood = ''; keepCfg(); send({ pan: o }); if ('tune' in o || 'extra' in o) retune(); paint(); };
@@ -48,7 +48,7 @@ export function panPage({ cfg, keepCfg, send, power, dial, audio, key, keySel, s
   // ---- your hands
   let spot = null; const fingers = new Map();
   const at = (e) => { const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width - 0.5) / 0.485, y = ((e.clientY - r.top) / r.height - 0.5) / 0.485; let i = -2, edge = 0, best = 1.12; notes.forEach((_, k) => { const p = placeOf(k), d = Math.hypot(x - p.x, y - p.y) / p.r; if (d < best) { best = d; i = k; edge = Math.min(1, d); } }); if (i < 0 && Math.hypot(x, y) < 0.95) i = -1; return { i, edge, x, y }; };
-  async function strike(i, v, edge) { await power(true); send({ strike: [i, v, edge] }); }
+  async function strike(i, v, edge) { sound(); await power(true); send({ strike: [i, v, edge] }); }
   cv.addEventListener('pointerdown', (e) => { if (e.button) return; const q = at(e); if (q.i === -2) return; e.preventDefault(); cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, q.i); spot = q; strike(q.i, e.pointerType === 'pen' && e.pressure ? 0.25 + e.pressure * 0.7 : 0.72, q.edge); });
   cv.addEventListener('pointermove', (e) => { const q = at(e); if (!fingers.has(e.pointerId)) { if (e.pointerType === 'mouse' && hot !== q.i) { hot = q.i; cv.style.cursor = q.i > -2 ? 'pointer' : ''; draw(); } return; } if (q.i === fingers.get(e.pointerId)) return; fingers.set(e.pointerId, q.i); if (q.i >= 0) { spot = q; strike(q.i, 0.5, q.edge); } });
   const lift = (e) => fingers.delete(e.pointerId); cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift); cv.addEventListener('pointerleave', () => { if (hot !== -1) { hot = -1; draw(); } });
@@ -56,22 +56,23 @@ export function panPage({ cfg, keepCfg, send, power, dial, audio, key, keySel, s
 
   // ---- ambient mode
   const playTxt = h('span'), playBtn = h('button.btn.primary', { type: 'button', title: 'The handpan plays itself, always in the scale. You can play along', onclick: () => ambient(!O.play) }, h('span.hp-ic'), playTxt), say = h('div.small.muted.hp-say', { 'aria-live': 'polite' });
-  async function ambient(on) { put({ play: on ? 1 : 0 }, false); if (on) { seen = 0; await power(true); } }
+  async function ambient(on) { put({ play: on ? 1 : 0 }, false); if (on) { seen = 0; sound(); await power(true); } }
   paints.push(() => { playBtn.firstChild.replaceChildren(icon(O.play ? 'pause' : 'play', 14)); playTxt.textContent = O.play ? 'Stop ambient mode' : 'Start ambient mode'; playBtn.setAttribute('aria-pressed', String(!!O.play)); chip.hidden = !O.play || open; tell(); });
   function tell() { const t = !O.play ? 'It plays itself, and shows every hit on the pan. Turn any knob while it plays.' : hush ? 'Resting' : 'Playing. Turn anything, it follows at once.'; if (say.textContent !== t) say.textContent = t; }
   const chip = h('button.sy-flip.hp-chip', { type: 'button', hidden: true, title: 'Ambient mode is on. Open the handpan', onclick: () => go() }, h('span.led.c'), 'Handpan playing');
-  const tiles = h('div.sy-tiles', MOODS.map(([n, t, o]) => h('button.sy-tile', { type: 'button', dataset: { key: n }, onclick: () => { cfg.panMood = cfg.panFrom = from = n; put({ ...o, play: 1 }, false); power(true); } }, h('b', n), h('span', t)))); paints.push(() => [...tiles.children].forEach((b) => { const on = b.dataset.key === cfg.panMood; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }));
+  const tiles = h('div.sy-tiles', MOODS.map(([n, t, o]) => h('button.sy-tile', { type: 'button', dataset: { key: n }, onclick: () => { cfg.panMood = cfg.panFrom = from = n; put({ ...o, play: 1 }, false); sound(); power(true); } }, h('b', n), h('span', t)))); paints.push(() => [...tiles.children].forEach((b) => { const on = b.dataset.key === cfg.panMood; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }));
   const tuneSel = h('select.sy-sel', { 'aria-label': 'Tuning', onchange: () => { put({ tune: +tuneSel.value }, false); tuneSel.blur(); } }, TUNES.map(([n], i) => h('option', { value: String(i) }, n))); paints.push(() => { const on = songOn(); tuneSel.value = String(on ? 0 : O.tune); tuneSel.disabled = on; tuneSel.title = on ? 'In a song the handpan follows the song’s own key' : TUNES[O.tune][1]; });
 
   const cards = h('div.hp', { dataset: { c: 'cyan' } },
     h('div.hp-main',
       h('section.card.sy-card.hp-stage', { dataset: { c: 'cyan' } }, h('div.card-h', h('div.t', 'Handpan'), h('div.tools', tuneSel, keySel, flip('extra', '13 notes', 'Four small high notes around the middle'))), cv,
-        h('div.hp-under', flip('alone', 'Handpan alone', 'The synth’s own sound steps aside while you’re here. A song always plays'), snapBtn, songBtn, resetBtn('Reset handpan', 'Puts every handpan knob back to how this mood started', () => { const m = from; Object.values(knobs).forEach((d) => d.reset()); cfg.panMood = m; put({ tune: PAN.tune, extra: PAN.extra, drift: AMBIENT.drift }, false); })), h('div.micro.faint.sy-hint', 'Every note fits, so nothing you hit is wrong. A is the middle, S to L go round from low to high. Near the edge of a note is brighter.')),
+        h('div.hp-under', snapBtn, songBtn, resetBtn('Reset handpan', 'Puts every handpan knob back to how this mood started', () => { const m = from; Object.values(knobs).forEach((d) => d.reset()); cfg.panMood = m; put({ tune: PAN.tune, extra: PAN.extra, drift: AMBIENT.drift }, false); })), h('div.micro.faint.sy-hint', 'Every note fits, so nothing you hit is wrong. A is the middle, S to L go round from low to high. Near the edge of a note is brighter.')),
       h('section.card.sy-card', { dataset: { c: 'violet' } }, h('div.card-h', h('div.t', 'Ambient mode'), h('div.tools', flip('drift', 'Let it drift', 'The knobs move slowly by themselves, around where you left them. The small dot shows where each one is now', 0.6))), h('div.hp-play', playBtn, say), tiles,
         h('div.sy-macros.hp-knobs', big('often', 'How often', 'now and then', 'a stream', 'How many notes it plays'), big('rest', 'Pauses', 'none', 'long', 'How often it stops to let the notes ring out'), big('high', 'Height', 'low notes', 'high notes', 'Which part of the pan it plays on'), big('reach', 'Reach', 'close by', 'all over', 'How far its hands travel'), big('force', 'Strength', 'gentle', 'strong', 'How hard it hits'), big('pair', 'Two at once', 'never', 'a lot', 'How often both hands land together'), big('change', 'Change', 'same pattern', 'always new', 'How soon it moves on to a new pattern'), big('loose', 'Timing', 'on the beat', 'floating', 'Strictly with the metronome, or free')))),
     h('section.card.sy-card', { dataset: { c: 'orange' } }, h('div.card-h', h('div.t', 'Sound')), h('div.sy-macros', big('ring', 'Ring', 'short', 'long', 'How long each note lasts'), big('tone', 'Tone', 'dark', 'bright', 'How much of the higher sound inside each note you hear'), big('touch', 'Touch', 'fingertip', 'knuckle', 'How hard the hand itself is'), big('shim', 'Shimmer', 'still', 'wavering', 'A slow waver inside every note'), big('space', 'Space', 'dry', 'far away', 'The room it plays in'), big('level', 'Loudness', 'quiet', 'loud', 'How loud the handpan is against the rest'))));
   new ResizeObserver(() => { if (open) draw(); }).observe(cv); retune(); paint();
-  return { cards, chip, press, ambient, retune() { retune(); paint(); }, init: () => ({ ...O, alone: O.here && O.alone ? 1 : 0 }), alone(on) { send({ pan: { alone: on && O.alone ? 1 : 0 } }); },
+  return { cards, chip, press, ambient, retune() { retune(); paint(); }, init: () => ({ ...O, alone: 0 }),   // the switches at the top say who plays
+   
     show(on) { open = on; paint(); if (on) requestAnimationFrame(() => { retune(); draw(); wake(); }); },
     struck(list) { const c = audio(); if (!c) return; for (const x of list) { const wait = Math.min(1000, Math.max(0, (x.at + (c.outputLatency || c.baseLatency || 0) - c.currentTime) * 1000)), t = setTimeout(() => { timers.delete(t); landed(x); }, wait); timers.add(t); } },
     meter(m) { if (!m.pan) return; glow = m.pan.glow; if (hush !== m.pan.hush) { hush = m.pan.hush; tell(); } live = m.pan.live; if (open) { for (const k in knobs) { const on = !!live && k in live; knobs[k].classList.toggle('live', on); if (on) knobs[k].style.setProperty('--live', live[k].toFixed(3)); } wake(); } },

@@ -7,7 +7,7 @@ const view = document.getElementById('view'), head = document.getElementById('he
 nav.append(...NAV.map(([href, l, i]) => h('a' + (i === 'synth' ? '.on' : ''), { href, 'data-c': 'orange', 'aria-current': i === 'synth' ? 'page' : null }, icon(i, 22), h('span', l))));
 
 // Pluton's addresses (/synth/pedal) are kept after the # here
-const path = () => { const p = location.hash.slice(1); return '/synth' + (['pedal', 'handpan', 'analyze'].includes(p) ? '/' + p : ''); };
+const path = () => { const p = location.hash.slice(1); return '/synth' + (['modular', 'pedal', 'handpan', 'analyze'].includes(p) ? '/' + p : ''); };
 const hash = (href) => '#' + (href.split('/')[2] || '');
 let cleanups = [], stay = null, seq = 0;
 head.set = ({ title, tabs }) => { clear(head).append(h('div.titlewrap', h('h1', title), h('nav.tabs', { 'aria-label': 'Synth pages' }, tabs.map((t) => h('a' + (t.href === path() ? '.on' : ''), { href: hash(t.href) }, t.label))))); head.querySelector('.tabs .on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); };
@@ -18,7 +18,7 @@ let lock = null, on = false;
 async function awake() { try { if (on && !document.hidden && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); if (!on) lock.release(); } else if (!on && lock) await lock.release(); } catch (e) { /* the phone decides */ } }
 document.addEventListener('visibilitychange', awake);
 
-const ctx = { head, state: { settings: { pedal_sounds: store.get('pedal_sounds', []) } }, go: (href) => { location.hash = hash(href); }, onCleanup: (f) => cleanups.push(f), onStay: (f) => { stay = f; }, power: (v) => { on = v; awake(); }, refresh: render };
+const ctx = { head, state: { settings: { pedal_sounds: store.get('pedal_sounds', []), mod_sounds: store.get('mod_sounds', []) } }, go: (href) => { location.hash = hash(href); }, onCleanup: (f) => cleanups.push(f), onStay: (f) => { stay = f; }, power: (v) => { on = v; awake(); }, refresh: render };
 async function render() {
   const p = path(); if (stay && stay(p)) return;
   stay = null; cleanups.forEach((f) => f()); cleanups = []; clear(view); scrollTo(0, 0); const n = ++seq;

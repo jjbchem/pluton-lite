@@ -162,7 +162,7 @@ export class Engine {
     this.keys = []; this.touch = 0; this.touchs = 0;
     this.slot = [0, 1].map((i) => { const type = this.want[INDEX[`x${i + 1}.type`]]; return { type, fx: makeFx(type, sr), g: 1, dry: 1, wet: 0, id: `x${i + 1}` }; });
     this.seq = { t: 1, i: -1, dir: 1, gate: false, left: 0, note: 57, last: 0, since: 0, cv: 0, high: false, run: false };
-    this.gain = 1; this.fol = 0; this.trim = this.trimT = 1; this.ears = null; this.dcl = this.dcr = 0; this.vol = 0; this.dirt = 0;
+    this.gain = 1; this.own = this.ownT = this.panG = this.panT = 1; this.file = null; this.fol = 0; this.trim = this.trimT = 1; this.ears = null; this.dcl = this.dcr = 0; this.vol = 0; this.dirt = 0;
     this.meters = new Float64Array(8); this.pkL = this.pkR = 0; this.gA = [0, 0]; this.dg = [0, 0];
     this.ids = {
       d: [1, 2, 3, 4, 5, 6].map((i) => Object.fromEntries(PARAMS.filter((p) => p.id.startsWith(`d${i}.`)).map((p) => [p.id.slice(3), INDEX[p.id]]))),
@@ -385,7 +385,10 @@ export class Engine {
       this.dcl += (l - this.dcl) * 0.0007; this.dcr += (r - this.dcr) * 0.0007; l -= this.dcl; r -= this.dcr;
       if (this.ears) this.ears.hear(H ? ((l + r) - (hl + hr)) * 0.5 / this.dk : (l + r) * 0.5);   // it levels the song, not you
       this.trim += (this.trimT - this.trim) * 0.0002; l *= this.trim; r *= this.trim;
-      if (N) { N.run(); l = l * N.back + N.l; r = r * N.back + N.r; }   // the handpan: past the levelling, so a song never turns it down
+      if (this.own !== this.ownT) { this.own += (this.ownT - this.own) * 0.0004; if (Math.abs(this.own - this.ownT) < 1e-4) this.own = this.ownT; } l *= this.own; r *= this.own;   // the drone synth's own switch
+      if (N) { N.run(); if (this.panG !== this.panT) { this.panG += (this.panT - this.panG) * 0.0004; if (Math.abs(this.panG - this.panT) < 1e-4) this.panG = this.panT; } l = l * N.back + N.l * this.panG; r = r * N.back + N.r * this.panG; }   // the handpan: past the levelling, so a song never turns it down
+      if (this.mod) { const M = this.mod; M.run(); l += M.l; r += M.r; }   // the modular joins at the same place
+      if (this.file) { l += this.file[0][i]; r += this.file[1][i]; }   // your own song
       if (P) { const both = K && P.o.drums; if (both) { l += K.l; r += K.r; } P.run(l, r); l = P.l; r = P.r; if (K && !both) { l += K.l; r += K.r; } } else if (K) { l += K.l; r += K.r; }
       this.vol += (this.volT - this.vol) * kg * 0.05; l *= this.vol * 0.62; r *= this.vol * 0.62;
       const pk = Math.max(Math.abs(l), Math.abs(r)), need = pk > 0.89 ? 0.89 / pk : 1;

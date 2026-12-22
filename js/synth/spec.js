@@ -232,3 +232,9 @@ export function cleanPatch(raw) {
   }
   return out;
 }
+
+// Everything at zero: every knob all the way down (the ones with a middle stand there), switches off, no cables. Silent, for learning from the start.
+// Left as they are: volume, key and scale, and what only makes sense somewhere else than at the bottom
+const STAY = /^(volume|scale|root|blend|width|keys\.duo|seq\.(len|gate|dir)|s\d\.on|d[1-4]\.(pitch|mask|mods|shape)|d[56]\.(ratio|tone|mode)|v\d\.(oct|src|pw|shape)|[dv]\d\.route|(ext|pre)\.route|x\d\.mix|f\d\.drive)$/;
+export const EMPTY = { p: Object.fromEntries(P.filter((p) => !STAY.test(p.id)).map((p) => [p.id, p.min < 0 && p.fmt !== 'note' ? 0 : p.min])), cables: [] };
+for (const id of ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'v1', 'v2']) EMPTY.p[`${id}.route`] = 0.5;

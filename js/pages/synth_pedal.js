@@ -124,7 +124,7 @@ export function pedalPage({ cfg, keepCfg, raw, send, power, dial, slide, card, a
       h('details.mc-plain', h('summary', 'The same controls as plain buttons'), fourCard, fxCard, fineCard, loopCard));
   const mini = card('Pedal', 'teal', [h('a.btn.sm', { href: '/synth/pedal' }, 'Open the pedal')], h('div.pd-mini', onBtn(), goodBtn(), h('b.pd-name'))); paints.push(() => { mini.querySelector('.pd-name').textContent = P.on ? title() : ''; });
   draw(); paint(); looper({ loop: 0, at: 0, len: 0 });
-  return { cards, mini, show(on) { open = on; }, tempo(v) { put({ tempo: v }, false); if (gear) gear.beat(v); }, loopOut(x) { if (gear) gear.loopOut(x); },
+  return { cards, mini, wake, show(on) { open = on; }, tempo(v) { put({ tempo: v }, false); if (gear) gear.beat(v); }, loopOut(x) { if (gear) gear.loopOut(x); },
     off() { taped = false; heard = null; part = -1; P.hold = 0; looper({ loop: 0, at: 0, len: 0 }); pool([]); glow([]); paint(); },
     meter(m) { const p = m.ped; if (!p) return; heard = p; if (open) { pool(P.on ? p.near : []); glow(P.on ? p.near : []); } looper(p); if (!m.song) return;   // the song reports on every third message
       if (m.song.i > part && part >= 0 && cfg.pedalAuto && P.on && songOn()) good(true); part = m.song.i; } };

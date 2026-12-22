@@ -1,0 +1,103 @@
+// The Modular tab: Nix, a simple modular synth. Boxes with knobs and sockets, cables you drag between them, and a lesson that builds a sound from nothing.
+// Sound in ../synth/modular.js. synth.js owns the audio, the keys and the switches; this page draws the boxes and sends settings.
+import { h, icon, clear, api, toast, modal, input, confirmBox } from '../ui.js';
+import { BOXES, KNOBS, OUTS, INS, SOUNDS, MAXWIRES, STEPS, cleanMod, soundOf, bare } from '../synth/modular.js';
+import { resetBtn, resetIn } from './synth_kit.js';
+
+const KIND = { kp: 'note', sp: 'note', kg: 'gate', sg: 'gate', e1: 'move', e2: 'move', lf: 'move' }, kind = (o) => KIND[o] || 'sound';   // what travels through a cable, which sets its colour
+const LEGEND = [['sound', 'Sound'], ['note', 'Which note'], ['gate', 'Note on or off'], ['move', 'Movement']], NONE = 'Nothing plugged in';
+const LESSON = [   // want = cables that must be there, not = ones that must be gone, turn = a knob to try, key = press a key
+  { t: 'A modular synth', b: 'Each box does one small job. None of them does anything until you join them with cables. We’ll build a real sound in nine steps, and you can’t break anything.' },
+  { t: 'Make a noise', b: 'Drag from Oscillator 1’s Tone socket to the Output’s Speakers socket. You’ll hear one steady tone. That’s all an oscillator does: it never stops.', want: [['o1', 'ot']] },
+  { t: 'Change its colour', b: 'Try each Wave on Oscillator 1. Same note, different character. Saw has the most in it, so come back to Saw for the next steps.', turn: 'o1.wave' },
+  { t: 'Let the keys choose the note', b: 'Drag from Keys, Pitch to Oscillator 1, Pitch. Then press a few keys below. The tone follows you, but it still never stops.', want: [['kp', 'o1p']], key: true },
+  { t: 'Put a filter in the way', b: 'Pull the plug out of Speakers and drop it into the Filter’s Sound socket. Then join the Filter’s Filtered socket to Speakers.', want: [['o1', 'fi'], ['fl', 'ot']], not: [['o1', 'ot']] },
+  { t: 'Take the brightness away', b: 'Drag Cutoff down slowly, then up again. It’s like closing and opening a door on the sound. Leave it about halfway.', turn: 'fl.cut' },
+  { t: 'Add the amplifier', b: 'Now something to open and close the loudness. Move the Filter’s cable from Speakers to the Amplifier’s Sound socket, then join the Amplifier’s Out to Speakers.', want: [['fl', 'ai'], ['am', 'ot']], not: [['fl', 'ot']] },
+  { t: 'Let notes start and stop', b: 'Join Keys, Gate to Envelope 2, Gate. Then Envelope 2, Shape to the Amplifier’s Control. Silence! Now press a key: it only sounds while you hold one.', want: [['kg', 'e2g'], ['e2', 'ac']], key: true },
+  { t: 'Shape each note', b: 'Turn Envelope 2’s Sustain all the way down and play. Every note dies away like a plucked string. Turn Attack up instead and it swells like a violin.', turn: 'e2.s|e2.a' },
+  { t: 'Make it move by itself', b: 'Join Slow wave, Wave to the Filter’s Control 2. The slow wave now turns the Cutoff for you. Try its Rate.', want: [['lf', 'f2']] },
+  { t: 'That’s a synthesizer', b: 'Oscillator, filter, amplifier, envelope. Nearly every synth ever made is these four, wired like this. Next, try the second oscillator through the Mixer, or load a ready-made sound and follow its cables.', end: true },
+];
+
+export function modPage({ cfg, keepCfg, send, power, dial, settings, wake, songBtn }) {
+  const O = cfg.nix = { name: SOUNDS[0][0], ...(cfg.nix && cfg.nix.p ? cfg.nix : { ...soundOf(0) }) }; Object.assign(O, cleanMod(O)); O.home = O.home ? cleanMod(O.home) : cleanMod(O);
+  let mine = Array.isArray(settings.mod_sounds) ? settings.mod_sounds.filter((x) => x && x.name && x.set) : [], open = false, sel = null, ghost = null, lesson = -1, done = false, turned = false, keyed = false, drag = null; const past = [], ctl = {}, jacks = { o: {}, i: {} }, copy = (x) => JSON.parse(JSON.stringify(x)), calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const has = (w) => O.wires.some((x) => x[0] === w[0] && x[1] === w[1]), snapshot = () => ({ name: O.name, p: { ...O.p }, wires: copy(O.wires), home: O.home }), remember = () => { past.push(snapshot()); if (past.length > 40) past.shift(); undoBtn.disabled = false; };
+  const set = (id, v) => { if (O.p[id] === v) return; O.p[id] = v; send({ nx: { set: { [id]: v } } }); (ctl[id] || []).forEach((f) => f()); if (lesson >= 0 && (LESSON[lesson].turn || '').split('|').includes(id)) { turned = true; check(); } keepCfg(); };
+  const everything = () => { send({ nx: { set: O.p, wires: O.wires } }); for (const id in ctl) ctl[id].forEach((f) => f()); drawWires(); tilesNow(); keepCfg(); };
+  function load(name, s, keepOld = true) { if (keepOld) remember(); const q = cleanMod(s); O.name = name; O.p = q.p; O.wires = q.wires; O.home = copy(q); wake(); everything(); }
+  const rewire = () => { send({ nx: { wires: O.wires } }); drawWires(); keepCfg(); check(); };
+  function plug(a, b) { if (has([a, b])) { toast('Those two are already joined'); return; } if (O.wires.length >= MAXWIRES) { toast(`That’s all ${MAXWIRES} cables`); return; } remember(); O.wires = [...O.wires, [a, b]]; wake(); rewire(); if (b === 'ot') power(true); }
+  function pull(f) { const left = O.wires.filter((w) => !f(w)); if (left.length === O.wires.length) return; remember(); O.wires = left; rewire(); }
+
+  // ---- knobs, menus, switches
+  const bind = (id, f) => { (ctl[id] = ctl[id] || []).push(f); f(); }, moved = (id) => Math.abs(O.p[id] - O.home.p[id]) > 1e-6, helpOf = (d) => ({ t: d.label, d: d.tip });
+  const knob = (id, o = {}) => { const d = KNOBS[id], el = dial(d, () => O.p[id], (v) => set(id, v), { label: d.label, tip: d.tip, help: helpOf(d), home: () => O.home.p[id], ...o }); bind(id, el.paint); return el; };
+  const pick = (id) => { const d = KNOBS[id], s = h('select.sy-sel', { 'aria-label': d.label }, d.options.map((x, i) => h('option', { value: String(i) }, x))); s.addEventListener('change', () => { set(id, +s.value); s.blur(); }); s.help = { ...helpOf(d), v: () => d.options[O.p[id]] }; s.dataset.rs = ''; s.reset = () => set(id, O.home.p[id]); s.moved = () => moved(id); bind(id, () => { s.value = String(O.p[id]); }); return h('label.nx-pick', h('span.sy-l', d.label), s); };
+  const flip = (id) => { const d = KNOBS[id], b = h('button.sy-flip', { type: 'button', onclick: () => { set(id, 1 - O.p[id]); if (O.p[id]) { wake(); power(true); } } }, h('span.led'), d.label); b.help = { ...helpOf(d), v: () => (O.p[id] ? 'On' : 'Off') }; b.dataset.rs = ''; b.reset = () => set(id, O.home.p[id]); b.moved = () => moved(id); bind(id, () => { b.firstChild.className = 'led ' + (O.p[id] ? 'c' : 'off'); b.setAttribute('aria-pressed', String(!!O.p[id])); }); return b; };
+  const stepEls = Array.from({ length: STEPS }, (_, i) => { const on = `s${i + 1}.on`, d = KNOBS[on], b = h('button.sy-osc', { type: 'button', 'aria-label': `${d.label} on or off`, onclick: () => set(on, 1 - O.p[on]) }); b.help = { ...helpOf(d), v: () => (O.p[on] ? 'Plays' : 'Rest') }; b.dataset.rs = ''; b.reset = () => set(on, O.home.p[on]); b.moved = () => moved(on); bind(on, () => { b.classList.toggle('on', !!O.p[on]); b.setAttribute('aria-pressed', String(!!O.p[on])); }); const el = h('div.sy-step', knob(`s${i + 1}.step`), b); bind('sq.len', () => el.classList.toggle('off', i >= O.p['sq.len'])); return el; });
+
+  // ---- sockets and cables. Drag from any socket to another, or click one and then the other. Dragging a plug that's in takes it out
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'nx-wires'); svg.setAttribute('aria-hidden', 'true');
+  const all = () => [...Object.values(jacks.o), ...Object.values(jacks.i)], other = (s) => (s === 'o' ? 'i' : 'o');
+  const aim = (j) => { sel = j; for (const x of all()) { x.classList.toggle('sel', x === j); x.classList.toggle('may', !!j && x.side !== j.side); } };
+  const join = (a, b) => { if (a.side !== b.side) plug(a.side === 'o' ? a.sid : b.sid, a.side === 'o' ? b.sid : a.sid); };
+  function near(x, y, side) { let best = null, d = 38; for (const id in jacks[side]) { const r = jacks[side][id].firstChild.getBoundingClientRect(), z = Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y); if (z < d) { d = z; best = jacks[side][id]; } } return best; }
+  function jack(side, [id, label, tip]) {
+    const el = h('button.sy-jack.nx-jack' + (side === 'o' ? '.out' : ''), { type: 'button', 'aria-label': `${side === 'o' ? 'Output' : 'Input'}: ${(side === 'o' ? OUTS : INS)[id].box}, ${label}`, dataset: side === 'o' ? { kind: kind(id) } : {} }, h('i'), h('span', label)); el.side = side; el.sid = id; jacks[side][id] = el;
+    el.help = { t: label, d: `${tip} ${side === 'o' ? 'This is a way out: drag from here to a round socket on another box.' : 'This is a way in: drag a cable here. Drag the plug away to take it out.'}`, v: () => { const n = O.wires.filter((w) => w[side === 'o' ? 0 : 1] === id); return !n.length ? 'Empty' : side === 'i' ? n.map((w) => OUTS[w[0]].box).join(', ') : n.map((w) => INS[w[1]].box).join(', '); } };
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button || drag) return; e.preventDefault(); el.focus({ preventScroll: true }); const x0 = e.clientX, y0 = e.clientY; let from = el; drag = { go: false };
+      const move = (ev) => { if (ev.pointerId !== e.pointerId) return; if (!drag.go) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 7) return; drag.go = true; const w = side === 'i' && O.wires.filter((q) => q[1] === id).pop(); if (w) { from = jacks.o[w[0]]; pull((q) => q === w); drag.out = true; } aim(from); } ghost = [from, ev.clientX, ev.clientY]; const n = near(ev.clientX, ev.clientY, other(from.side)); all().forEach((q) => q.classList.toggle('here', q === n)); drawWires(); };
+      const stop = (ev) => { if (ev.pointerId !== e.pointerId) return; document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', stop); document.removeEventListener('pointercancel', stop); const went = drag.go; setTimeout(() => { drag = null; }, 0); if (!went) return; ghost = null; aim(null); all().forEach((q) => q.classList.remove('here')); const n = ev.type === 'pointerup' && near(ev.clientX, ev.clientY, other(from.side)); if (n) join(from, n); else drawWires(); };
+      document.addEventListener('pointermove', move); document.addEventListener('pointerup', stop); document.addEventListener('pointercancel', stop);
+    });
+    el.addEventListener('click', () => { if (drag && drag.go) return; if (!sel) return aim(el); const a = sel; aim(null); if (a === el) return; if (a.side === side) aim(el); else join(a, el); });
+    el.addEventListener('keydown', (e) => { if ((e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); pull((w) => w[side === 'o' ? 0 : 1] === id); } }); return el;
+  }
+  const node = (tag, at) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) e.setAttribute(k, at[k]); return e; };
+  function drawWires() {
+    for (const s of ['o', 'i']) for (const id in jacks[s]) { const w = O.wires.find((x) => x[s === 'o' ? 0 : 1] === id); jacks[s][id].classList.toggle('used', !!w); if (s === 'i') { if (w) jacks.i[id].dataset.kind = kind(w[0]); else delete jacks.i[id].dataset.kind; } }
+    if (!open) return; const b = rack.getBoundingClientRect(); if (!b.width) return; svg.replaceChildren(); svg.setAttribute('viewBox', `0 0 ${b.width} ${b.height}`); const mid = (el) => { const r = el.firstChild.getBoundingClientRect(); return [r.left + r.width / 2 - b.left, r.top + r.height / 2 - b.top]; };
+    const line = (p, q, k, cls = '') => { const sag = 22 + Math.hypot(p[0] - q[0], p[1] - q[1]) * 0.14, side = Math.abs(p[0] - q[0]) < Math.abs(p[1] - q[1]) * 0.35 ? Math.min(90, Math.abs(p[1] - q[1]) * 0.25) * (p[0] + q[0] > b.width ? -1 : 1) : 0, d = `M${p[0]} ${p[1]}C${p[0] + side} ${p[1] + sag} ${q[0] + side} ${q[1] + sag} ${q[0]} ${q[1]}`, g = node('g', { class: `nx-w ${cls}`, 'data-kind': k }); g.append(node('path', { d, class: 'under' }), node('path', { d }), node('circle', { cx: p[0], cy: p[1], r: 6 }), node('circle', { cx: q[0], cy: q[1], r: 6 })); svg.append(g); };
+    for (const [a, c] of O.wires) line(mid(jacks.o[a]), mid(jacks.i[c]), kind(a), sel && (sel.sid === a && sel.side === 'o' || sel.sid === c && sel.side === 'i') ? 'lit' : ''); if (lesson >= 0 && !done) for (const w of LESSON[lesson].want || []) if (!has(w)) { line(mid(jacks.o[w[0]]), mid(jacks.i[w[1]]), kind(w[0]), 'hint'); break; }
+    if (ghost) line(mid(ghost[0]), [ghost[1] - b.left, ghost[2] - b.top], ghost[0].side === 'o' ? kind(ghost[0].sid) : 'sound');
+  }
+
+  // ---- the boxes
+  const lamps = {}, lamp = (k) => (lamps[k] = h('span.sy-blink')), box = ([id, name, tip, c, knobs, ins, outs]) => {
+    const t = h('b.nx-t', name); t.help = { t: name, d: tip }; const list = knobs.filter((d) => !/^s\d\./.test(d.id)), el = h('section.nx-box', { dataset: { c, box: id }, 'aria-label': name }, h('div.nx-h', t, ['ky', 'e1', 'e2', 'lf', 'ot'].includes(id) ? lamp(id) : '', h('button.nx-rs', { type: 'button', title: `Put every knob in ${name} back to how this sound started`, 'aria-label': `Reset ${name}`, onclick: () => { remember(); resetIn(el); } }, '↺')),
+      h('div.nx-knobs', list.map((d) => (d.options ? pick(d.id) : d.toggle ? flip(d.id) : knob(d.id, d.id === 'fl.cut' ? { size: 'lg' } : {})))), id === 'sq' ? h('div.sy-steps', stepEls) : '', h('div.nx-jacks', ins.map((x) => jack('i', x)), ins.length && outs.length ? h('span.nx-arrow', { 'aria-hidden': 'true' }, '›') : '', outs.map((x) => jack('o', x)))); return el; };
+  const rack = h('div.nx-rack', BOXES.map(box), svg);
+
+  // ---- sounds
+  const undoBtn = h('button.btn.sm', { type: 'button', disabled: true, title: 'Takes back the last cable or sound change', onclick: () => { const q = past.pop(); undoBtn.disabled = !past.length; if (q) { Object.assign(O, q); everything(); check(); } } }, 'Undo');
+  const store = async (list) => { try { await api.post('/api/settings', { mod_sounds: list }); settings.mod_sounds = mine = list; return true; } catch (e) { toast(e.message, 'err'); return false; } };
+  const saveBtn = h('button.btn.sm', { type: 'button', title: 'Keep this sound, with its cables', onclick: () => { const box = input(mine.some((m) => m.name === O.name) ? O.name : '', { placeholder: 'Name', maxlength: 40 }); modal('Save modular sound', box, [{ label: 'Cancel' }, { label: 'Save', primary: true, onclick: async () => { const t = box.value.trim(); if (!t) { toast('Give it a name'); return true; } if (t === NONE || SOUNDS.some((g) => g[0] === t)) { toast('That name belongs to a built-in sound'); return true; } if (mine.length >= 40 && !mine.some((m) => m.name === t)) { toast('That’s 40 already. Delete one first'); return true; } const s = { p: { ...O.p }, wires: copy(O.wires) }; if (!(await store([...mine.filter((m) => m.name !== t), { name: t, set: s }]))) return true; O.name = t; O.home = copy(s); keepCfg(); drawTiles(); everything(); toast('Saved', 'ok'); return false; } }]); } }, 'Save');
+  const delBtn = h('button.btn.ghost.sm', { type: 'button', title: 'Delete this saved sound', 'aria-label': 'Delete this saved sound', onclick: async () => { const n = O.name; if (!(await confirmBox('Delete sound', `Delete “${n}”?`))) return; if (await store(mine.filter((m) => m.name !== n))) { drawTiles(); } } }, icon('trash', 14));
+  const tiles = h('div.sy-tiles'); function drawTiles() { clear(tiles); [...SOUNDS.map((s, i) => [s[0], s[1], () => soundOf(i)]), ...mine.map((m) => [m.name, 'Yours', () => m.set]), [NONE, 'Every cable out, to start from scratch', bare]].forEach(([n, t, f]) => tiles.append(h('button.sy-tile', { type: 'button', dataset: { key: n }, onclick: () => { if (lesson >= 0) endLesson(); load(n, f()); if (n !== NONE) power(true); } }, h('b', n), h('span', t)))); tilesNow(); }
+  function tilesNow() { delBtn.hidden = !mine.some((m) => m.name === O.name); [...tiles.children].forEach((t) => { const on = t.dataset.key === O.name; t.classList.toggle('on', on); t.setAttribute('aria-pressed', String(on)); }); }
+
+  // ---- the lesson
+  const teach = h('div.nx-learn', { role: 'region', 'aria-label': 'Lesson', 'aria-live': 'polite', hidden: true }), learnBtn = h('button.btn.primary.sm', { type: 'button', title: 'Nine small steps from an empty rack to a real sound', onclick: () => { if (lesson >= 0) { endLesson(); return; } load(NONE, bare()); go(0); } }, icon('spark', 14), h('span', 'Build a sound with me'));
+  const go = (n) => { lesson = n; done = turned = keyed = false; check(true); };
+  function endLesson() { lesson = -1; teach.hidden = true; learnBtn.lastChild.textContent = 'Build a sound with me'; look(); drawWires(); }
+  function look() { rack.querySelectorAll('.nx-look').forEach((e) => e.classList.remove('nx-look')); if (lesson < 0 || done) return; const s = LESSON[lesson], w = (s.want || []).find((x) => !has(x)); if (w) { jacks.o[w[0]].classList.add('nx-look'); jacks.i[w[1]].classList.add('nx-look'); } else for (const id of (s.turn || '').split('|')) if (id && ctl[id]) knobAt[id]?.classList.add('nx-look'); }
+  function check(fresh) { if (lesson < 0) return; const s = LESSON[lesson], was = done; done = (s.want || []).every(has) && !(s.not || []).some(has) && (!s.turn || turned) && (!s.key || keyed); if (fresh || was !== done) drawLesson(); look(); drawWires(); }
+  function drawLesson() {
+    const s = LESSON[lesson], task = s.want || s.turn, last = !!s.end; teach.hidden = false; learnBtn.lastChild.textContent = 'Stop the lesson'; clear(teach);
+    teach.append(h('div.sy-coach-t', h('span.mono.faint', `${lesson + 1}/${LESSON.length}`), h('b', s.t), done && task ? h('span.sy-good', icon('check', 13), 'You did it') : '', h('button.btn.ghost.sm', { type: 'button', 'aria-label': 'Close the lesson', onclick: endLesson }, icon('x', 14))), h('p', s.b),
+      h('div.row', lesson ? h('button.btn.sm', { type: 'button', onclick: () => go(lesson - 1) }, 'Back a step') : '', h('span.grow'), s.want && !done ? h('button.btn.sm', { type: 'button', title: 'Plugs the cables in for you', onclick: () => { remember(); O.wires = [...O.wires.filter((w) => !(s.not || []).some((n) => n[0] === w[0] && n[1] === w[1])), ...s.want.filter((w) => !has(w))]; wake(); power(true); keyed = true; rewire(); } }, 'Do it for me') : '', h('button.btn.sm' + (done || !task ? '.primary' : ''), { type: 'button', onclick: () => (last ? endLesson() : go(lesson + 1)) }, last ? 'Finish' : done || !task ? 'Next' : 'Skip')));
+  }
+  const knobAt = {}; for (const id of ['o1.wave', 'fl.cut', 'e2.s', 'e2.a']) knobAt[id] = [...rack.querySelectorAll('[data-rs]')].find((e) => (e.getAttribute('aria-label') === KNOBS[id].label) && e.closest('.nx-box').dataset.box === id.split('.')[0]);
+
+  const cards = h('div.nx', h('section.card.sy-card.nx-card', { dataset: { c: 'orange', noreset: '1' } }, h('div.card-h', h('div.t', 'Modular'), h('div.tools', learnBtn, undoBtn, saveBtn, delBtn, h('button.btn.sm', { type: 'button', title: 'Takes every cable out. The knobs stay', onclick: () => pull(() => true) }, 'Unplug all'), resetBtn('Reset modular', 'Puts every knob and cable back to how this sound started. Undo brings yours back', () => { remember(); const q = copy(O.home); O.p = q.p; O.wires = q.wires; everything(); check(); }))),
+    tiles, teach, h('div.nx-key', h('span.small.muted', 'Drag from socket to socket to join them, or press one and then the other. Drag a plug out to unplug it.'), LEGEND.map(([k, l]) => h('span.nx-leg', { dataset: { kind: k } }, h('i'), l)), songBtn), rack));
+  drawTiles(); drawWires(); new ResizeObserver(drawWires).observe(rack);
+  const glow = (k, v) => { v = Math.round(Math.min(1, Math.max(0, v)) * 12) / 12; if (lamps[k].v !== v) { lamps[k].v = v; lamps[k].style.setProperty('--v', v); } }; let at = -1;
+  const paintStep = (i) => { if (i === at) return; at = i; stepEls.forEach((e, j) => e.classList.toggle('now', j === i)); };
+  return { cards, init: () => ({ set: O.p, wires: O.wires }), show(on) { open = on; if (on) requestAnimationFrame(drawWires); else aim(null); },
+    key(id, note) { send({ nx: { key: [id, note] } }); if (!keyed) { keyed = true; check(); } }, up(id) { send({ nx: { up: id } }); }, hears: () => O.wires.some((w) => w[1] === 'ot') && O.wires.some((w) => w[0] === 'kp' || w[0] === 'kg'),
+    meter(m) { if (!m.nx || !open) return; glow('ky', m.nx.key); glow('e1', m.nx.e[0]); glow('e2', m.nx.e[1]); glow('lf', (m.nx.lf + 1) / 2); glow('ot', Math.sqrt(m.nx.l)); paintStep(m.nx.step); }, off() { for (const k in lamps) glow(k, 0); paintStep(-1); } };
+}
