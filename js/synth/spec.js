@@ -42,6 +42,8 @@ export const CLASH_MODES = ['Ring', 'Gate', 'Pulse', 'Steps'];
 export const LFO_SHAPES = ['Sine', 'Triangle', 'Rise', 'Fall', 'Square', 'Random steps', 'Wander'];
 export const FILTER_MODES = ['Low-pass', 'Band-pass', 'High-pass'];
 export const VOICE_SRC = ['Keys', 'Sequencer', 'Both', 'Always on'];
+export const OCTAVES = [['LO', -96], ["64'", -36], ["32'", -24], ["16'", -12], ["8'", 0], ["4'", 12], ["2'", 24], ["1'", 36]];   // semitones
+export const VOICE_WAVES = ['Shape knob', 'Sine', 'Triangle', 'Saw', 'Pulse', 'Double saw', 'Folded'];
 export const SEQ_DIR = ['Forward', 'There and back', 'Random'];
 
 // Effect cartridges: [name, [three knob labels], three starting values, what it does]
@@ -133,6 +135,39 @@ add('joy.y', 'Stick Y', -1, 1, 0);
 add('width', 'Width', 0, 1, 0.7, { tip: 'Filter A to the left, filter B to the right' });
 add('dirt', 'Dirt', 0, 1, 0, { tip: 'Stereo distortion after the filters' });
 add('volume', 'Volume', 0, 1, 0.7);
+// What the panel view (solar.js) adds. Every one starts where it changes nothing, so older sounds stay exactly as they were
+const SAME = { pow: 2.5, fmt: 'same' };   // 0 = follows the older control
+for (let i = 1; i <= 4; i++) {
+  add(`d${i}.volt`, 'Volt', 0, 1, 0, { tip: 'Pulls all five oscillators down together; past halfway they also start bending each other' });
+  add(`d${i}.mods`, 'Mod switches', 0, 31, 31, { bits: 5, tip: 'Which oscillators the light and the CV socket can bend' });
+  add(`d${i}.cv`, 'CV amount', 0, 1, 1, { tip: 'How strongly a cable in the CV socket bends the pitch' });
+}
+for (let i = 5; i <= 6; i++) {
+  add(`d${i}.rate`, 'Rate', 0.05, 60, 5, { log: 1, fmt: 'hz' });
+  add(`d${i}.x10`, 'Rate x10', 0, 1, 0, { toggle: 1 });
+  add(`d${i}.fm`, 'FM amount', 0, 1, 0.3);
+  add(`d${i}.fmon`, 'FM', 0, 1, 0, { toggle: 1 });
+  add(`d${i}.amon`, 'AM', 0, 1, 0, { toggle: 1 });
+  add(`d${i}.div`, 'Divider', 1, 16, 1, { step: 1 });
+  add(`d${i}.low`, 'Low range', 0, 1, 0, { toggle: 1 });
+  add(`d${i}.noise`, 'Noise', 0, 1, 0);
+}
+for (let i = 1; i <= 6; i++) add(`d${i}.rls`, 'Release', 0, 20, 0, SAME);
+for (let i = 1; i <= 2; i++) {
+  menu(`v${i}.oct`, 'Octave', OCTAVES.map((o) => o[0]), 4);
+  menu(`v${i}.wave`, 'Wave', VOICE_WAVES, 0);
+  add(`v${i}.pw`, 'Pulse width', 0, 1, 0.5);
+  add(`v${i}.fma`, 'FM amount', 0, 1, 1);
+  add(`v${i}.sha`, 'Shape amount', 0, 1, 0.5);
+  add(`v${i}.decay`, 'Decay', 0, 20, 0, SAME);
+  add(`v${i}.ehold`, 'Hold', 0, 1, 0, { toggle: 1 });
+  add(`v${i}.eloop`, 'Loop', 0, 1, 0, { toggle: 1 });
+}
+add('f.cv', 'CV frequency', 0, 1, 0.5); add('f.link', 'Link', 0, 1, 0, { toggle: 1 });
+add('blend', 'Blend', 0, 1, 0.5); add('joy.ox', 'Offset X', -1, 1, 0); add('joy.oy', 'Offset Y', -1, 1, 0);
+add('ext.route', 'Pan', 0, 1, 0.5, { fmt: 'ab' }); add('ext.level', 'Volume', 0, 1, 0.6);
+add('pre.route', 'Pan', 0, 1, 0.5, { fmt: 'ab' }); add('pre.level', 'Volume', 0, 1, 0.6); add('pre.gain', 'Gain', 0, 1, 0.35);
+add('ef.attack', 'Attack', 0.001, 1, 0.01, { log: 1, fmt: 's' }); add('ef.release', 'Release', 0.01, 4, 0.25, { log: 1, fmt: 's' });
 
 export const PARAMS = P;
 export const INDEX = Object.fromEntries(P.map((p, i) => [p.id, i]));
@@ -167,6 +202,8 @@ export const OUTS = [
   ['d1', 'Drone 1', 'Its sound, before the filters'], ['d2', 'Drone 2'], ['d3', 'Drone 3'], ['d4', 'Drone 4'], ['d5', 'Clash 5'], ['d6', 'Clash 6'],
   ['v1', 'Voice 1'], ['v2', 'Voice 2'], ['f1', 'Filter A'], ['f2', 'Filter B'],
   ['jx', 'Stick X', 'The joystick, side to side'], ['jy', 'Stick Y', 'The joystick, up and down'], ['follow', 'Loudness', 'Follows how loud the whole instrument is, before the effects'],
+  ...[1, 2, 3, 4, 5, 6].map((i) => [`ed${i}`, `${i > 4 ? 'Clash' : 'Drone'} ${i} envelope`, 'Rises and falls with it']), ['r5', 'Clash 5 rate'], ['r6', 'Clash 6 rate'], ['sh1', 'S&H 1', 'Steps to a new value on every clock'], ['sh2', 'S&H 2', 'Steps to a new value on every clock'],
+  ['clk', 'Seq clock out'], ['trg', 'Key trigger', 'A short blip whenever a key starts'], ['kg1', 'Key gate 1', 'Up while a key holds voice 1'], ['kg2', 'Key gate 2', 'Up while a key holds voice 2'], ['kcv', 'Key pitch'], ['ef', 'Follower', 'How loud the preamp is'], ['efg', 'Follower gate', 'Up while the preamp hears something'],
 ];
 export const INS = [
   ['d1.pitch', 'Drone 1 pitch'], ['d2.pitch', 'Drone 2 pitch'], ['d3.pitch', 'Drone 3 pitch'], ['d4.pitch', 'Drone 4 pitch'],
@@ -177,6 +214,9 @@ export const INS = [
   ['l1.rate', 'Wave 1 rate'], ['l2.rate', 'Wave 2 rate'], ['clock', 'Seq clock', 'Each time this rises, the sequencer steps (its own tempo stops)'],
   ['v1.gate', 'Voice 1 gate', 'Plays while this is up'], ['v2.gate', 'Voice 2 gate', 'Plays while this is up'],
   ['x1.a', 'Effect 1 A'], ['x1.b', 'Effect 1 B'], ['x1.mix', 'Effect 1 mix'], ['x2.a', 'Effect 2 A'], ['x2.b', 'Effect 2 B'], ['x2.mix', 'Effect 2 mix'],
+  ...[1, 2, 3, 4, 5, 6].map((i) => [`d${i}.gate`, `${i > 4 ? 'Clash' : 'Drone'} ${i} gate`, 'Sounds while this is up']), ['d5.fmi', 'Clash 5 FM'], ['d6.fmi', 'Clash 6 FM'], ['sh1.in', 'S&H 1 in'], ['sh1.clk', 'S&H 1 clock'], ['sh2.in', 'S&H 2 in'], ['sh2.clk', 'S&H 2 clock'],
+  ['v1.volt', 'Voice 1 volt/octave', 'At full depth the sequencer plays it in tune'], ['v2.volt', 'Voice 2 volt/octave', 'At full depth the sequencer plays it in tune'], ['v1.shp', 'Voice 1 shape'], ['v2.shp', 'Voice 2 shape'], ['v2.sync', 'Voice 2 sync', 'Restarts its wave each time this rises'],
+  ['f.cv', 'Both filters'], ['fx.x', 'Effects X'], ['fx.y', 'Effects Y'], ['fx.z', 'Effects Z'], ['seq.rst', 'Seq reset', 'Back to step 1'],
 ];
 export const OUT_INDEX = Object.fromEntries(OUTS.map((o, i) => [o[0], i]));
 export const IN_INDEX = Object.fromEntries(INS.map((o, i) => [o[0], i]));

@@ -5,7 +5,7 @@ export class Snap {
   set(grid) { this.grid = [1, 2, 4].includes(grid) ? grid : 0; if (!this.grid) this.flush(); }   // points in a beat, 0 = off
   clear() { this.wait = []; this.ends = []; this.live = new Map(); }
   flush() { this.wait.splice(0).forEach((x) => this.play(x, 0)); this.ends.splice(0).forEach((x) => this.e.keyOff(x.id)); this.live.clear(); }
-  on(id, note) { if (!this.grid) { this.e.keyOn(id, note); return; } this.wait = this.wait.filter((x) => x.id !== id); this.wait.push({ id, note, at: this.now, fresh: true, held: 0 }); }
+  on(id, note, only) { if (!this.grid) { this.e.keyOn(id, note, only); return; } this.wait = this.wait.filter((x) => x.id !== id); this.wait.push({ id, note, only, at: this.now, fresh: true, held: 0 }); }
   hit(i, vel) { if (!this.grid) { this.e.kit.hit(i, vel); return; } if (!this.wait.some((x) => x.i === i)) this.wait.push({ i, vel, at: this.now, fresh: true }); }
   act(name, fn) { if (!this.grid) { fn(); return; } this.wait = this.wait.filter((x) => x.name !== name); this.wait.push({ name, fn, at: this.now, fresh: true }); }   // anything else that should land on the beat
   off(id) {
@@ -15,7 +15,7 @@ export class Snap {
   play(x, step, pos = 0) {
     if (x.fn) { x.fn(); return; }
     if (x.i !== undefined) { this.e.kit.hit(x.i, x.vel, pos); return; }
-    this.ends = this.ends.filter((q) => q.id !== x.id); this.e.keyOn(x.id, x.note); this.played.push(x.id);
+    this.ends = this.ends.filter((q) => q.id !== x.id); this.e.keyOn(x.id, x.note, x.only); this.played.push(x.id);
     if (x.held) this.ends.push({ id: x.id, at: this.now + Math.max(this.sr * 0.12, Math.min(x.held, step)) }); else this.live.set(x.id, { at: x.at, from: this.now, step });
   }
   block(n, c) {   // c = the clock at the end of this block, or null when nothing keeps time

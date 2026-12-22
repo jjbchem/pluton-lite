@@ -15,9 +15,9 @@ export const EFFECTS = [   // name, family, what it does, what More and Longer m
 ];
 export const ROOMS = [['Bright room', 'Small and lively'], ['Dark room', 'Medium and warm'], ['Hall', 'Large and smooth'], ['Endless', 'Very long, with a shimmer']];
 export const TIMES = [['¼', 0.25], ['½', 0.5], ['1', 1], ['2', 2], ['4', 4], ['8', 8]];   // steps in a beat
-export const PEDAL = { on: 0, fx: 0, v: 0, act: 0.5, rep: 0.5, shape: 0.55, time: 3, filter: 1, res: 0.1, mix: 0.5, space: 0.35, room: 2, depth: 0.1, rate: 0.3, reverse: 0, hold: 0, match: 1, follow: 1, drums: 0, tempo: 66 };
-export const SAVED = ['fx', 'v', 'act', 'rep', 'shape', 'time', 'filter', 'res', 'mix', 'space', 'room', 'depth', 'rate', 'reverse'];   // what a sound is made of; the rest are your own switches
-const s = (fx, v, act, rep, shape, time, filter, mix, space, room, depth, more = {}) => ({ fx, v, act, rep, shape, time, filter, mix, space, room, depth, rate: 0.25, res: 0.1, reverse: 0, ...more });
+export const PEDAL = { on: 0, fx: 0, v: 0, act: 0.5, rep: 0.5, shape: 0.55, time: 3, filter: 1, res: 0.1, mix: 0.5, space: 0.35, room: 2, depth: 0.1, rate: 0.3, reverse: 0, hold: 0, match: 1, follow: 1, drums: 0, tempo: 66, gain: 0.5, only: 0, trails: 1 };   // gain: the effect's own loudness, 0.5 = as it is. only: just the loop, wobble, filter and room. trails: echoes ring on after you switch it off
+export const SAVED = ['fx', 'v', 'act', 'rep', 'shape', 'time', 'filter', 'res', 'mix', 'space', 'room', 'depth', 'rate', 'reverse', 'gain'];   // what a sound is made of; the rest are your own switches
+const s = (fx, v, act, rep, shape, time, filter, mix, space, room, depth, more = {}) => ({ fx, v, act, rep, shape, time, filter, mix, space, room, depth, rate: 0.25, res: 0.1, reverse: 0, gain: 0.5, ...more });
 const pick = (o) => Object.fromEntries(SAVED.map((k) => [k, o[k]]));
 export const setOf = (list) => (list.length === 1 && list[0].on ? pick(list[0]) : { ...pick(list[0]), chain: list.map((c) => ({ ...pick(c), on: c.on ? 1 : 0 })) });   // a chain as a sound to keep: one effect stays the plain old shape
 const c = (...list) => setOf(list.map((x) => ({ ...x, on: 1 })));
@@ -61,6 +61,6 @@ export function cleanChain(a) {
 export const chainOf = (set) => cleanChain(set && Array.isArray(set.chain) && set.chain.length ? set.chain : [{ ...set, on: 1 }]);   // any saved sound, old or new, as a chain
 export function cleanPedal(o) {
   const q = { ...PEDAL }, top = { fx: EFFECTS.length - 1, v: 3, time: TIMES.length - 1, room: ROOMS.length - 1 }; if (!o || typeof o !== 'object') return q;
-  for (const k in PEDAL) { const x = Number(o[k]); if (o[k] === undefined || o[k] === null || !Number.isFinite(x)) continue; q[k] = k in top ? Math.min(top[k], Math.max(0, Math.round(x))) : k === 'tempo' ? Math.min(140, Math.max(40, x)) : ['on', 'reverse', 'hold', 'match', 'follow', 'drums'].includes(k) ? (x ? 1 : 0) : Math.min(1, Math.max(0, x)); }
+  for (const k in PEDAL) { const x = Number(o[k]); if (o[k] === undefined || o[k] === null || !Number.isFinite(x)) continue; q[k] = k in top ? Math.min(top[k], Math.max(0, Math.round(x))) : k === 'tempo' ? Math.min(140, Math.max(40, x)) : ['on', 'reverse', 'hold', 'match', 'follow', 'drums', 'only', 'trails'].includes(k) ? (x ? 1 : 0) : Math.min(1, Math.max(0, x)); }
   return q;
 }

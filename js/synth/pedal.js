@@ -23,8 +23,8 @@ export class Pedal {
     this.live = 0; this.liveT = 0; this.tail = 0; this.mix = this.mixT = 0.5; this.spc = this.spcT = 0.3; this.lift = 0; this.x1 = this.y1 = this.fbx = 0; this.fl = this.fr = 0; this.fbg = 0.4; this.round = 0; this.even = 1;
     this.vd = [new Float32Array(4096), new Float32Array(4096)]; this.vw = 0; this.vp = 0; this.sv = new Float64Array(4); this.fg = 1; this.fgT = 1; this.open = 1; this.fk = 1.8;
     this.room = -1; this.rv = null; this.rg = 0; this.hb = null; this.hp = 0; this.hn = 0; this.held = 0; this.hg = 0;
-    this.pin = this.pout = 1e-9; this.hx = this.hy = 0; this.mg = 1; this.act = 0.5; this.stat = { lo: 1e-9, mid: 1e-9, hi: 1e-9, a: 0, b: 0, rate: 0 }; this.l = this.r = 0; this.n = 0;
-    this.lp = { state: 0, mem: null, n: 0, len: 0, pos: 0, spd: 1, dir: 1, g: 0, over: 0, layer: false, level: 0.8, snap: 1, tail: 0, cut: 0 }; this.set({});
+    this.pin = this.pout = 1e-9; this.hx = this.hy = 0; this.mg = 1; this.act = 0.5; this.stat = { lo: 1e-9, mid: 1e-9, hi: 1e-9, a: 0, b: 0, rate: 0 }; this.l = this.r = 0; this.n = 0; this.vg = this.vgT = this.tg = 1; this.ov = 0;
+    this.lp = { state: 0, mem: null, n: 0, len: 0, pos: 0, spd: 1, dir: 1, g: 0, kf: 0.0009, ki: 0.004, slow: false, over: 0, layer: false, level: 0.8, snap: 1, tail: 0, cut: 0 }; this.set({});
   }
   rnd() { let s = this.seed; s ^= s << 13; s ^= s >>> 17; s ^= s << 5; this.seed = s; return (s >>> 0) / 4294967296; }
   of(a) { return a[Math.floor(this.rnd() * a.length)]; }
@@ -33,7 +33,7 @@ export class Pedal {
     const was = this.o, q = this.o = cleanPedal({ ...was, ...o }); this.liveT = q.on; if (q.on && !was.on && !this.tail) { this.marks = []; this.round = q.fx > 8 ? 1 : 0; }
     if (q.fx !== was.fx || q.v !== was.v) { this.seq = null; this.cave.g = 0; this.cave.at = -1; this.last = null; this.busy = 0; this.muteT = 0; this.loops.forEach((l) => { l.left = 0; }); for (const p of this.pc) if (p.on && p.wait > 0) p.on = false; else if (p.on && p.n - p.t > 1200) { const u = this.level(p); p.t = 1; p.n = 1201; p.fa = 1e9; p.fr = 1 / 1200; p.gl *= u; p.gr *= u; } this.hopT = 0; }
     const s = q.shape * 3, i = Math.min(2, Math.floor(s)), t = s - i; this.fa = lerp(SHAPES[i][0], SHAPES[i + 1][0], t); this.fro = lerp(SHAPES[i][1], SHAPES[i + 1][1], t);
-    this.wob = q.depth * q.depth * 0.006 * this.sr; this.wr = 0.08 * Math.pow(75, q.rate) / this.sr; this.mixT = q.mix; this.spcT = q.space; this.act = q.act;
+    this.wob = q.depth * q.depth * 0.006 * this.sr; this.wr = 0.08 * Math.pow(75, q.rate) / this.sr; this.mixT = q.mix; this.spcT = q.space; this.act = q.act; this.vgT = q.gain * 2;
     this.openT = q.filter > 0.985 ? 1 : 0; const hz = 45 * Math.pow(400, q.filter); this.fgT = Math.tan(Math.PI * Math.min(hz, this.sr * 0.44) / this.sr); this.fk = 1.9 - 1.75 * q.res;
     if (q.hold !== was.hold) this.grab(q.hold);
   }
@@ -183,6 +183,7 @@ export class Pedal {
       const e = this.level(p); x += c * e * p.gl; y += d * e * p.gr; p.pos += p.inc; if (p.ik !== 1) p.inc *= p.ik; if (++p.t >= p.n) p.on = false;
     }
     x = sat(x * 0.8) * 1.25; y = sat(y * 0.8) * 1.25; this.x1 = x; this.y1 = y; this.even += (EVEN[this.o.fx * 4 + this.o.v] - this.even) * 0.002; x *= this.even; y *= this.even;
+    if (this.o.only || this.ov) { this.ov += (this.o.only - this.ov) * 0.002; if (!this.o.only && this.ov < 1e-4) this.ov = 0; x += (L0 * this.live - x) * this.ov; y += (R0 * this.live - y) * this.ov; }   // Looper only: no pieces, just you through the wobble, the filter and the room
     // wobble, filter, reverb
     if (this.wob > 0.5) { const V = this.vd; this.vp += this.wr; if (this.vp >= 1) this.vp -= 1; const z = this.vw = (this.vw + 1) & 4095; V[0][z] = x; V[1][z] = y; for (let c = 0; c < 2; c++) { const d = 4 + this.wob * (1 + Math.sin(TAU * (this.vp + c * 0.12))), i = Math.floor(d), f = d - i, u = V[c][(z - i) & 4095], q = u + (V[c][(z - i - 1) & 4095] - u) * f; if (c) y = q; else x = q; } }
     this.fg += (this.fgT - this.fg) * 0.001; this.open += (this.openT - this.open) * 0.001;
@@ -191,8 +192,9 @@ export class Pedal {
     this.spc += (this.spcT - this.spc) * 0.0005; this.mix += (this.mixT - this.mix) * 0.0008; this.mute += (this.muteT - this.mute) * 0.006;
     this.rv.run(x, y); const sp = this.spc, sd = sp > 0.5 ? 2 - 2 * sp : 1, sw = Math.min(1, sp * 1.6) * 1.35 * this.rg; x = x * sd + this.rv.l * sw; y = y * sd + this.rv.r * sw;
     // the mix, as loud as what came in
-    const on = this.live, mx = this.mix, dry = this.o.fx === 7 ? 1 - this.mute * Math.min(1, mx * 1.6) : Math.min(1, 2 - 2 * mx), wet = Math.min(1, 2 * mx), dg = 1 + (dry - 1) * on; let ol = L0 * dg + x * wet, or = R0 * dg + y * wet;
+    const on = this.live, mx = this.mix, dry = this.o.fx === 7 ? 1 - this.mute * (1 - this.ov) * Math.min(1, mx * 1.6) : Math.min(1, 2 - 2 * mx), wet = Math.min(1, 2 * mx), dg = 1 + (dry - 1) * on; let ol = L0 * dg + x * wet, or = R0 * dg + y * wet;
     const o1 = (ol + or) * 0.5; this.hx += (m - this.hx) * 0.017; this.hy += (o1 - this.hy) * 0.017; const pi = m - this.hx, po = o1 - this.hy; this.pin += (pi * pi - this.pin) * 1.6e-5; this.pout += (po * po - this.pout) * 1.6e-5;
+    this.vg += (this.vgT - this.vg) * 0.0008; this.tg += ((this.liveT || this.o.trails ? 1 : 0) - this.tg) * 0.002; const own = this.vg * this.tg; if (own !== 1) { ol += x * wet * (own - 1); or += y * wet * (own - 1); }   // after the measuring, or Even loudness would undo it
     const mg = 1 + (this.mg - 1) * on; ol *= mg; or *= mg;
     if (lp.state && !this.linked) { this.looper(ol, or); ol += lp.l; or += lp.r; }
     if (this.linked) { ol = soft(ol); or = soft(or); }
@@ -202,20 +204,23 @@ export class Pedal {
 
   // ---- the looper: up to a minute of the finished sound, with one layer on top. States: 0 empty, 1 recording, 2 playing, 3 layering, 4 stopped
   loop(cmd, v) {
-    const q = this.lp; if (cmd === 'mem') { q.mem = v; return; } if (cmd === 'level') { q.level = clamp(v, 0, 1); return; } if (cmd === 'snap') { q.snap = v ? 1 : 0; return; } if (cmd === 'speed') { q.spd = [0.5, 1, 2].includes(v) ? v : 1; if (q.spd !== 1 && q.state === 3) q.state = 2; return; } if (cmd === 'back') { q.dir = v ? -1 : 1; return; }
-    if (cmd === 'rec') { if (!q.mem) return; if (q.state === 0) { q.n = 0; q.len = 0; q.pos = 0; q.want = 0; q.layer = false; q.g = 0; q.over = 0; q.state = 1; } else if (q.state === 1) this.close(); else if (q.state === 2) { if (q.spd === 1) { q.state = 3; if (!q.layer) { q.mem[2].fill(0, 0, q.len); q.mem[3].fill(0, 0, q.len); q.layer = true; } } } else if (q.state === 3) q.state = 2; else { q.state = 2; q.pos = 0; } }
+    const q = this.lp; if (cmd === 'mem') { q.mem = v; return; } if (cmd === 'level') { q.level = clamp(v, 0, 1); return; } if (cmd === 'snap') { q.snap = v ? 1 : 0; return; } if (cmd === 'speed') { q.spd = [0.25, 0.5, 1, 2, 4].includes(v) ? v : 1; if (q.spd !== 1 && q.state === 3) q.state = 2; return; } if (cmd === 'back') { q.dir = v ? -1 : 1; return; }
+    if (cmd === 'fade') { q.kf = v > 0.05 ? Math.min(0.0009, 5 / (v * this.sr)) : 0.0009; q.ki = v > 0.05 ? Math.min(0.004, 5 / (v * this.sr)) : 0.004; return; }   // seconds to die away, and to come back
+    if (cmd === 'load') { if (!q.mem || !v || !v.parts || !(v.len > 0)) return; const len = Math.min(Math.floor(v.len), q.mem[0].length - 1); v.parts.forEach((a, i) => { q.mem[i].fill(0); q.mem[i].set(a.subarray(0, len)); }); Object.assign(q, { len, n: len, layer: v.parts.length > 2, state: 4, pos: 0, g: 0, want: 0, over: 0, tail: 0, fade: 0, drop: 0, lg: 1 }); return; }   // a saved loop, ready to play
+    if (cmd === 'rec') { if (!q.mem) return; if (q.state === 0) { q.n = 0; q.len = 0; q.pos = 0; q.want = 0; q.layer = false; q.g = 0; q.over = 0; q.state = 1; } else if (q.state === 1) this.close(); else if (q.state === 2) { if (q.spd === 1) { q.state = 3; if (!q.layer) { q.mem[2].fill(0, 0, q.len); q.mem[3].fill(0, 0, q.len); q.layer = true; } } } else if (q.state === 3) q.state = 2; else { if (q.g < 0.01) q.pos = 0; q.state = 2; q.slow = true; } }
     if (cmd === 'stop' && q.state > 1) q.state = 4; if (cmd === 'stop' && q.state === 1) q.state = 0;
     if (cmd === 'undo' && q.layer) { q.drop = 1; if (q.state === 3) q.state = 2; } if (cmd === 'clear' && q.state) { if (q.state === 1 || q.g < 0.01) q.state = 0; else q.state = 5; }
   }
   close() {   // trims to whole beats, so it stays with the music
     const q = this.lp; if (q.n < this.sr * 0.15) { q.state = 0; return; } const most = q.mem[0].length - 1; let len = q.n; if (q.snap) { len = Math.max(1, Math.round(q.n / this.beat)) * this.beat; if (len > most) len = Math.floor(most / this.beat) * this.beat; } len = Math.max(1, Math.round(len));
     if (len > q.n) { q.want = len; return; } q.len = len; q.want = 0; const f = Math.min(len >> 2, Math.round(this.sr * 0.012)), spare = q.n - len; q.fade = f;
-    if (spare >= f) for (let c = 0; c < 2; c++) for (let i = 0; i < f; i++) { const u = RISE[(i / f * 1024) | 0]; q.mem[c][i] = q.mem[c][i] * u + q.mem[c][len + i] * (1 - u); } q.tail = spare >= f ? f : 0; q.pos = spare; q.state = 2; q.g = 0;
+    if (spare >= f) for (let c = 0; c < 2; c++) for (let i = 0; i < f; i++) { const u = RISE[(i / f * 1024) | 0]; q.mem[c][i] = q.mem[c][i] * u + q.mem[c][len + i] * (1 - u); } q.tail = spare >= f ? f : 0; q.pos = spare; q.state = 2; q.g = 0; q.slow = false;
   }
+  dump() { const q = this.lp; return q.mem && q.state > 1 && q.len ? { len: q.len, parts: q.mem.slice(0, q.layer ? 4 : 2).map((a) => a.slice(0, q.len)) } : null; }   // a copy of the loop, to save
   looper(l, r) {
     const q = this.lp, M = q.mem; q.l = q.r = 0;
     if (q.state === 1) { M[0][q.n] = l; M[1][q.n] = r; q.n++; if (q.want ? q.n >= q.want : q.n >= M[0].length - 1) this.close(); return; }
-    q.g += q.state > 3 ? -q.g * 0.0009 : (1 - q.g) * 0.004; if (q.state === 5 && q.g < 0.002) { q.state = 0; return; } if (q.state === 4 && q.g < 0.001) return;
+    q.g += q.state === 5 ? -q.g * 0.0009 : q.state > 3 ? -q.g * q.kf : (1 - q.g) * (q.slow ? q.ki : 0.004); if (q.state === 5 && q.g < 0.002) { q.state = 0; return; } if (q.state === 4 && q.g < 0.001) return;
     if (q.tail < q.fade && q.dir > 0) { const i = q.tail++, u = RISE[(i / q.fade * 1024) | 0]; if (i < q.len) { M[0][i] = M[0][i] * u + l * (1 - u); M[1][i] = M[1][i] * u + r * (1 - u); } }   // no click where the end meets the start
     const i = Math.floor(q.pos), f = q.pos - i, j = i + 1 >= q.len ? 0 : i + 1; let a = M[0][i] + (M[0][j] - M[0][i]) * f, b = M[1][i] + (M[1][j] - M[1][i]) * f;
     if (q.layer) { q.lg = (q.lg === undefined ? 1 : q.lg) + ((q.drop ? 0 : 1) - (q.lg === undefined ? 1 : q.lg)) * 0.002; a += (M[2][i] + (M[2][j] - M[2][i]) * f) * q.lg; b += (M[3][i] + (M[3][j] - M[3][i]) * f) * q.lg; if (q.drop && q.lg < 0.003) { q.layer = false; q.drop = 0; q.lg = 1; } }

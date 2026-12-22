@@ -1,13 +1,14 @@
 // Charon's sound engine. Plain JavaScript with no browser parts, so it runs in the audio thread (worklet.js) and in
 // tests alike. Everything is worked out per sample, so any output can be patched into any input, even in a loop
 // (a loop is one sample late). Slow settings (knob smoothing, filter tuning) are refreshed every 16 samples.
-import { PARAMS, INDEX, STACKS, OUT_INDEX, IN_INDEX, INS, OUTS, MAX_CABLES, stepToNote } from './spec.js';
+import { PARAMS, INDEX, STACKS, OCTAVES, OUT_INDEX, IN_INDEX, INS, OUTS, MAX_CABLES, stepToNote } from './spec.js';
 import { makeFx, sat, rnd } from './fx.js';
 
 const TAU = Math.PI * 2, TICK = 16;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const hzOf = (n) => 440 * Math.pow(2, (n - 69) / 12);
 const O = OUT_INDEX, I = IN_INDEX;
+const BOTH = { a: 'fx.x', b: 'fx.y', c: 'fx.z' };
 const SPREAD = [0, 1, -1, 0.53, -0.71];
 
 // Band-limited step: rounds the corner where a wave jumps, so high notes don't alias
@@ -26,27 +27,37 @@ export function osc(t, dt, shape) {
   return saw + (pulse - saw) * Math.min(1, b * 2.5);
 }
 
+// the panel's wave selector: 1 sine, 2 triangle, 3 saw, 4 pulse, 5 double saw, 6 folded. w = pulse width, which bends every one of them in its own way
+export function wave(t, dt, kind, w) {
+  const sw = (x) => 2 * x - 1 - blep(x, dt), at = (x) => x - Math.floor(x);
+  if (kind < 3) { const m = 0.5 + (w - 0.5) * 0.84, q = t < m ? t / m * 0.5 : 0.5 + (t - m) / (1 - m) * 0.5; return kind === 1 ? Math.sin(TAU * q) : 1 - 4 * Math.abs(q - 0.5); }
+  if (kind === 3) { const b = Math.abs(w - 0.5) * 2; return b ? sw(t) * (1 - b * 0.4) + sw(at(t + 0.25)) * b * 0.5 : sw(t); }
+  if (kind === 4) { const p = 0.05 + 0.9 * w; return (sw(t) - sw(at(t + 1 - p))) * 0.72 + (1 - 2 * p) * 0.72; }
+  if (kind === 5) { const u = at(t * 2); return (sw(t) + (2 * u - 1 - blep(u, Math.min(0.45, dt * 2))) * (0.2 + w)) * 0.7; }
+  return Math.sin(Math.sin(TAU * t) * (0.8 + w * 5));
+}
+
 class Swarm {
   constructor() {
     this.t = Array.from({ length: 5 }, () => rnd()); this.inc = new Float64Array(5); this.g = new Float64Array(5);
-    this.last = new Float64Array(5); this.fm = 0; this.w = new Float64Array(5); this.wt = new Float64Array(5); this.wn = new Float64Array(5);
+    this.last = new Float64Array(5); this.md = 31; this.fm = 0; this.w = new Float64Array(5); this.wt = new Float64Array(5); this.wn = new Float64Array(5);
   }
-  tick(note, spread, drift, stack, mask, tangle, p, t1, sr) {
-    const base = hzOf(note), r = STACKS[stack][1];
+  tick(note, spread, drift, stack, mask, tangle, p, t1, sr, mods, bent) {   // mods: which of the five the light may bend, bent: how far it does now
+    this.md = mods; const back = mods === 31 || !bent ? 1 : Math.pow(2, -bent / 12), base = hzOf(note), r = STACKS[stack][1];
     let on = 0; this.fm = tangle * tangle * 3;
     for (let i = 0; i < 5; i++) if (mask >> i & 1) on++;
     for (let i = 0; i < 5; i++) {
       if ((this.wn[i] -= TICK / sr) <= 0) { this.wn[i] = 0.4 + rnd() * 2.5; this.wt[i] = rnd() * 2 - 1; }
       this.w[i] += (this.wt[i] - this.w[i]) * TICK / sr * 0.8;
       const cents = SPREAD[i] * spread * spread * 150 + this.w[i] * drift * drift * 90;
-      this.inc[i] = Math.min(0.45, base * r[i] * Math.pow(2, cents / 1200 + p[t1 + i] / 12) / sr);
+      this.inc[i] = Math.min(0.45, base * r[i] * Math.pow(2, cents / 1200 + p[t1 + i] / 12) * (mods >> i & 1 ? 1 : back) / sr);
       this.g[i] += ((mask >> i & 1 ? 0.95 / Math.sqrt(on + 0.6) : 0) - this.g[i]) * 0.04;
     }
   }
   run(shape, mul) {
     let s = 0; const fm = this.fm, y = this.last;
     for (let i = 0; i < 5; i++) {
-      const dt = clamp(this.inc[i] * mul * (fm ? 1 + fm * y[(i + 1) % 5] : 1), 0, 0.45); let t = this.t[i] + dt; if (t >= 1) t -= 1; this.t[i] = t;
+      const dt = clamp(this.inc[i] * (this.md >> i & 1 ? mul : 1) * (fm ? 1 + fm * y[(i + 1) % 5] : 1), 0, 0.45); let t = this.t[i] + dt; if (t >= 1) t -= 1; this.t[i] = t;
       if (this.g[i] > 1e-4) s += (y[i] = osc(t, dt, shape)) * this.g[i]; else y[i] = 0;
     }
     return s;
@@ -54,7 +65,7 @@ class Swarm {
 }
 
 class Clash {   // two oscillators that bend each other, combined by logic; worked out four times per sample
-  constructor() { this.a = rnd(); this.b = rnd(); this.ta = this.tb = 0; this.s = 0; this.reg = 0x5a; this.x = this.y = 0; }
+  constructor() { this.a = rnd(); this.b = rnd(); this.ta = this.tb = 0; this.s = 0; this.reg = 0x5a; this.x = this.y = 0; this.r = 0; }
   tick(note, ratio, cross, tone, mode, sr) {
     this.fa = hzOf(note) / sr / 4; this.fb = this.fa * ratio; this.cross = cross * cross * 5; this.mode = mode;
     this.k = 1 - Math.exp(-TAU * Math.min(90 * Math.pow(200, tone), sr * 0.45) / sr);
@@ -80,24 +91,25 @@ class Clash {   // two oscillators that bend each other, combined by logic; work
 }
 
 class Voice {
-  constructor() { this.t = rnd(); this.u = rnd(); this.v = 0; this.half = 0; this.note = 57; this.goal = 57; this.env = 0; this.stage = 0; this.gate = false; this.key = null; this.keyNote = 57; this.at = 0; this.cv = false; this.own = false; this.look = null; this.w = 0; this.sh = 0.3; this.sb = 0; this.lv = 1; this.hg = 0.05; }
-  tick(tune, detune, glide, a, s, r, sr) {
+  constructor() { this.t = rnd(); this.u = rnd(); this.v = 0; this.half = 0; this.note = 57; this.goal = 57; this.env = 0; this.stage = 0; this.gate = false; this.key = null; this.keyNote = 57; this.at = 0; this.cv = false; this.own = false; this.look = null; this.w = 0; this.sh = 0.3; this.sb = 0; this.lv = 1; this.hg = 0.05; this.wv = 0; this.pw = 0.5; this.loop = false; this.hi = false; }
+  tick(tune, detune, glide, a, s, r, sr, d) {   // d = decay, 0 = goes with the release
     const k = glide < 0.002 ? 1 : 1 - Math.exp(-TICK / sr / (glide * 0.35));
     this.note += (this.goal - this.note) * k;
     const hz = hzOf(this.note + tune);
     this.i1 = Math.min(0.45, hz / sr); this.i2 = Math.min(0.45, hz * Math.pow(2, detune * detune * 700 / 1200) / sr);
-    this.ka = 1.6 / (a * sr); this.kr = 4.6 / (r * sr); this.sus = s;
+    this.ka = 1.6 / (a * sr); this.kr = 4.6 / (r * sr); this.kd = d ? 4.6 / (d * sr) : this.kr * 2; this.sus = s;
   }
   trig(on) { if (on) this.stage = 1; else if (this.stage) this.stage = 3; this.gate = on; }
   run(shape, sub, mul) {
     if (this.stage === 1) { this.env += (1.25 - this.env) * this.ka; if (this.env >= 1) { this.env = 1; this.stage = 2; } }
-    else if (this.stage === 2) this.env += (this.sus - this.env) * this.kr * 2;
+    else if (this.stage === 2) { const to = this.loop ? this.sus * 0.6 : this.sus; this.env += (to - this.env) * this.kd; if (this.loop && this.env < to + 0.03) this.stage = 1; }
     else if (this.env > 1e-6) this.env -= this.env * this.kr; else this.env = 0;
     const a = Math.min(0.45, this.i1 * mul), b = Math.min(0.45, this.i2 * mul);
     this.t += a; if (this.t >= 1) { this.t -= 1; this.half ^= 1; }
     this.u += b; if (this.u >= 1) this.u -= 1;
     if (this.env === 0) return 0;
     const ts = (this.t + this.half) / 2, ds = a / 2; let sq = ts < 0.5 ? 1 : -1; sq += blep(ts, ds); const th = ts < 0.5 ? ts + 0.5 : ts - 0.5; sq -= blep(th, ds);
+    if (this.wv) { const w = clamp(this.pw, 0, 1); return (wave(this.t, a, this.wv, w) + wave(this.u, b, this.wv, w)) * 0.42 + sq * sub * 0.45; }
     return (osc(this.t, a, shape) + osc(this.u, b, shape)) * 0.42 + sq * sub * 0.45;
   }
 }
@@ -145,6 +157,7 @@ export class Engine {
     this.sw = [0, 1, 2, 3].map(() => new Swarm()); this.cl = [new Clash(), new Clash()];
     this.vo = [new Voice(), new Voice()]; this.fi = [new Filter(), new Filter()]; this.lfo = [new Lfo(), new Lfo()]; this.wan = new Lfo(); this.wan.t = rnd();
     this.o = new Float64Array(OUTS.length); this.m = new Float64Array(INS.length); this.patched = new Uint8Array(INS.length); this.cables = [];
+    this.gates = new Uint8Array(6); this.used = new Uint8Array(OUTS.length); this.cvk = new Float64Array(8).fill(1); this.vib = this.vibT = 0; this.vph = 0; this.trg = 0; this.sh = [0, 1].map(() => ({ v: 0, hi: false })); this.rst = false; this.x = null; this.pf = this.pl = 0;   // x: sound from outside, { ext: [l, r], pre }, one block at a time
     this.light = new Float64Array(6); this.lights = new Float64Array(6); this.swell = new Float64Array(6); this.amp = new Float64Array(8); this.aim = new Float64Array(8); this.bend = new Float64Array(8);
     this.keys = []; this.touch = 0; this.touchs = 0;
     this.slot = [0, 1].map((i) => { const type = this.want[INDEX[`x${i + 1}.type`]]; return { type, fx: makeFx(type, sr), g: 1, dry: 1, wet: 0, id: `x${i + 1}` }; });
@@ -173,13 +186,14 @@ export class Engine {
   set(id, v, now) { const i = INDEX[id]; if (i === undefined || !Number.isFinite(v)) return; this.want[i] = clamp(v, PARAMS[i].min, PARAMS[i].max); if (now || this.fixed[i]) this.p[i] = this.want[i]; if (now && id.endsWith('.hold')) this.swell[+id[1] - 1] = this.want[i]; }
   patch(cables) {
     this.cables = cables.slice(0, MAX_CABLES).filter((c) => c[0] in O && c[1] in I && Number.isFinite(c[2])).map((c) => ({ s: O[c[0]], d: I[c[1]], a: c[2] * Math.abs(c[2]) }));
-    this.patched.fill(0); this.m.fill(0); for (const c of this.cables) this.patched[c.d] = 1;
+    this.patched.fill(0); this.used.fill(0); this.m.fill(0); for (const c of this.cables) { this.patched[c.d] = 1; this.used[c.s] = 1; }
   }
   press(i, v) { if (i >= 0 && i < 6 && Number.isFinite(v)) this.light[i] = clamp(v, 0, 1); }
+  gate(i, on) { if (i >= 0 && i < 6) this.gates[i] = on ? 1 : 0; }   // the drone keys: sound without touching the light
   takesKeys(i) { const s = this.p[this.ids.v[i].src]; return s === 0 || s === 2; }
-  keyOn(id, note) {
-    this.keys = this.keys.filter((k) => k.id !== id); this.keys.push({ id, note });
-    let vs = [0, 1].filter((i) => this.takesKeys(i));
+  keyOn(id, note, only) {   // only = just this voice (0 or 1)
+    this.keys = this.keys.filter((k) => k.id !== id); this.keys.push({ id, note, only }); this.trg = this.sr * 0.01;
+    let vs = [0, 1].filter((i) => this.takesKeys(i) && (only === undefined || only === i));
     if (vs.length === 2 && this.p[INDEX['keys.duo']]) {   // the resting voice takes it, else the one that has held longest
       const free = vs.filter((i) => this.vo[i].key === null || this.vo[i].key === 'song');
       vs = [(free.length ? free : vs).sort((a, b) => this.vo[a].at - this.vo[b].at)[0]];
@@ -190,7 +204,7 @@ export class Engine {
     this.keys = this.keys.filter((k) => k.id !== id);
     this.vo.forEach((v, i) => {
       if (v.key !== id) return;
-      const back = this.keys.filter((k) => !this.vo.some((w) => w.key === k.id)).pop() || (this.p[INDEX['keys.duo']] ? null : this.keys[this.keys.length - 1]);
+      const mine = this.keys.filter((k) => k.only === undefined || k.only === i), back = mine.filter((k) => !this.vo.some((w) => w.key === k.id)).pop() || (this.p[INDEX['keys.duo']] ? null : mine[mine.length - 1]);
       if (back) { v.key = back.id; v.keyNote = v.goal = back.note; } else { v.key = null; if (!this.held(i)) v.trig(false); }
     });
   }
@@ -198,10 +212,10 @@ export class Engine {
     const v = this.vo[i]; if (v.key !== null && v.key !== 'song') return;
     if (n === null) { if (v.key === 'song') { v.key = null; if (!this.held(i)) v.trig(false); } } else { v.key = 'song'; v.own = false; v.keyNote = v.goal = n; if (v.env < 0.01) v.note = n; v.at = this.n; v.trig(true); }
   }
-  allOff() { this.keys = []; this.vo.forEach((v) => { v.key = null; v.cv = false; v.trig(false); }); this.light.fill(0); }
+  allOff() { this.keys = []; this.vo.forEach((v) => { v.key = null; v.cv = false; v.trig(false); }); this.light.fill(0); this.gates.fill(0); this.vibT = 0; }
   held(i) {   // something other than a key is holding this voice open
     const s = this.p[this.ids.v[i].src];
-    return s === 3 || this.vo[i].cv || (s > 0 && this.seq.gate && this.seq.run);
+    return s === 3 || !!this.p[this.ids.v[i].ehold] || this.vo[i].cv || (s > 0 && this.seq.gate && this.seq.run);
   }
 
   step() {   // the sequencer moves on
@@ -230,20 +244,23 @@ export class Engine {
     for (let i = 0; i < 6; i++) {
       const d = ids.d[i];
       this.lights[i] += (this.light[i] - this.lights[i]) * kl;
-      const goal = p[d.hold] ? 1 : this.light[i];
-      this.swell[i] += (goal - this.swell[i]) * (first ? 1 : 1 - Math.exp(-TICK / sr / (p[d.fade] * 0.35)));
-      const C = this.chords, note = (C ? C.note(i, p[d.pitch]) : p[d.pitch]) + p[d.bend] * this.lights[i];
-      if (i < 4) this.sw[i].tick(note, p[d.spread], p[d.drift], p[d.stack], p[d.mask], p[d.tangle], p, d.t1, sr);
-      else this.cl[i - 4].tick(note, p[d.ratio], p[d.cross], p[d.tone], p[d.mode], sr);
+      const goal = p[d.hold] || this.gates[i] || (patched[I['d1.gate'] + i] && m[I['d1.gate'] + i] > 0.02) ? 1 : this.light[i], fade = p[d.rls] && goal < this.swell[i] ? p[d.rls] : p[d.fade], bent = p[d.bend] * this.lights[i];
+      this.swell[i] += (goal - this.swell[i]) * (first ? 1 : 1 - Math.exp(-TICK / sr / (fade * 0.35)));
+      const C = this.chords, note = (C ? C.note(i, p[d.pitch]) : p[d.pitch]) + bent - (i < 4 ? p[d.volt] * 24 : p[d.low] * 36);
+      if (i < 4) this.sw[i].tick(note, p[d.spread], p[d.drift], p[d.stack], p[d.mask], p[d.volt] > 0.5 ? Math.min(1, p[d.tangle] + (p[d.volt] - 0.5) * 1.3) : p[d.tangle], p, d.t1, sr, p[d.mods], bent);
+      else this.cl[i - 4].tick(p[d.div] > 1 ? note - 12 * Math.log2(p[d.div]) : note, p[d.ratio], p[d.cross], p[d.tone], p[d.mode], sr);
       this.aim[i] = p[d.level] * p[d.level] * this.swell[i]; if (C) this.aim[i] *= C.dr[i].g; this.route(i, p[d.route]);
+      if (i < 4) this.cvk[i] = p[d.cv];
     }
     for (let i = 0; i < 2; i++) {
       const v = ids.v[i], vo = this.vo[i];
       if (p[v.src] === 3 && !vo.gate) { vo.goal = vo.keyNote = stepToNote(p[INDEX.scale], p[INDEX.root], 0); vo.trig(true); vo.always = true; }
       else if (p[v.src] !== 3 && vo.always) { vo.always = false; if (vo.key === null && !this.held(i)) vo.trig(false); }
       if (vo.key !== null && !this.takesKeys(i)) { vo.key = null; if (!this.held(i)) vo.trig(false); }
+      if (p[v.ehold]) vo.eh = true; if (p[v.ehold] && !vo.gate) { if (!vo.at) { vo.goal = vo.keyNote = stepToNote(p[INDEX.scale], p[INDEX.root], 0); if (vo.env < 0.01) vo.note = vo.goal; } vo.trig(true); } else if (!p[v.ehold] && vo.eh) { vo.eh = false; if (vo.key === null && !this.held(i)) vo.trig(false); }
+      const tune = p[v.tune] + OCTAVES[p[v.oct]][1]; vo.wv = p[v.wave]; vo.loop = !!p[v.eloop]; this.cvk[6 + i] = p[v.fma];
       const H = this.hand, y = H && vo.own ? vo.look : null;
-      if (y) vo.tick(p[v.tune], y.detune, y.glide, y.attack, y.sustain, y.release * H.ring, sr); else vo.tick(p[v.tune], p[v.detune], p[v.glide], p[v.attack], p[v.sustain], p[v.release], sr);
+      if (y) vo.tick(tune, y.detune, y.glide, y.attack, y.sustain, y.release * H.ring, sr); else vo.tick(tune, p[v.detune], p[v.glide], p[v.attack], p[v.sustain], p[v.release], sr, p[v.decay]);
       if (H) {
         vo.sh += ((y ? y.shape : p[v.shape]) - vo.sh) * k; vo.sb += ((y ? y.sub : p[v.sub]) - vo.sb) * k; vo.lv += (H.lv[i] - vo.lv) * k;
         const hf = this.hf[i]; hf.k = 1.7; hf.drive = 0.06; hf.mode = 0; vo.hg = tanish(Math.PI * clamp(Math.max(500, hzOf(vo.note) * 2.6) * H.open, 150, Math.min(11000, sr * 0.42)) / (2 * sr));   // opens with the note, so high keys aren't dulled
@@ -251,14 +268,14 @@ export class Engine {
       this.aim[6 + i] = p[v.level] * p[v.level]; this.route(6 + i, p[v.route]);
       const f = ids.f[i], fi = this.fi[i];
       fi.k = 2 * (1 - p[f.res] / 0.92); fi.drive = p[f.drive]; fi.mode = p[f.mode];
-      this.gA[i] = p[f.cut]; this.dg[i] = tanish(Math.PI * Math.min(p[f.cut], sr * 0.42) / (2 * sr));
+      const cut = i && p[INDEX['f.link']] ? p[ids.f[0].cut] : p[f.cut]; this.gA[i] = cut; this.dg[i] = tanish(Math.PI * Math.min(cut, sr * 0.42) / (2 * sr));
       if (first) fi.g = this.dg[i];
       const s = this.slot[i], type = p[INDEX[s.id + '.type']];
-      if (type !== s.type && s.g < 0.002) { s.type = type; s.fx = makeFx(type, sr); }
-      const mod = (n) => { const j = I[`${s.id}.${n}`]; return clamp(p[INDEX[`${s.id}.${n}`]] + (j !== undefined && patched[j] ? m[j] : 0), 0, 1); };
+      if ((type !== s.type || s.reset) && s.g < 0.002) { s.type = type; s.reset = false; s.fx = makeFx(type, sr); }
+      const mod = (n) => { const j = I[`${s.id}.${n}`], b = I[BOTH[n]]; return clamp(p[INDEX[`${s.id}.${n}`]] + (j !== undefined && patched[j] ? m[j] : 0) + (b !== undefined && patched[b] ? m[b] : 0), 0, 1); }, bl = p[INDEX.blend];
       s.fx.knobs(mod('a'), mod('b'), mod('c'));
-      const mix = s.type ? mod('mix') : 0;
-      s.dryT = Math.min(1, 2 - 2 * mix); s.wetT = Math.min(1, 2 * mix); s.gT = type === s.type ? 1 : 0;
+      let mix = s.type ? mod('mix') : 0; if (s.type && bl !== 0.5) mix = bl < 0.5 ? mix * bl * 2 : mix + (1 - mix) * (bl * 2 - 1);
+      s.dryT = Math.min(1, 2 - 2 * mix); s.wetT = Math.min(1, 2 * mix); s.gT = type === s.type && !s.reset ? 1 : 0;
       if (first) { s.dry = s.dryT; s.wet = s.wetT; }
     }
     const seqOn = !!p[INDEX['seq.on']] || (patched[I.clock] === 1);
@@ -278,13 +295,14 @@ export class Engine {
     const { p, m, o, ids, patched, cables, amp, aim, sr, vo, seq } = this;
     const shId = ids.d.map((d) => d.shape), vs = [ids.v[0].shape, ids.v[1].shape], sub = [ids.v[0].sub, ids.v[1].sub];
     const l1 = ids.l[0].shape, l2 = ids.l[1].shape, ka = 1 - Math.exp(-1 / sr / 0.004), kg = 0.02, jx = INDEX['joy.x'], jy = INDEX['joy.y'];
-    const relax = 1 - Math.exp(-1 / sr / 0.25), H = this.hand, K = this.kit, P = this.pedal, C = this.chords, N = this.pan, kb = 1 - Math.exp(-2 * Math.PI * 130 / sr), kp = 1 - Math.exp(-1 / sr / 0.5), kd = 1 - Math.exp(-1 / sr / 0.05), ku = 1 - Math.exp(-1 / sr / 0.35);
+    const relax = 1 - Math.exp(-1 / sr / 0.25), H = this.hand, K = this.kit, P = this.pedal, C = this.chords, N = this.pan, kb = 1 - Math.exp(-2 * Math.PI * 130 / sr), kp = 1 - Math.exp(-1 / sr / 0.5), X = this.x, ra = p[INDEX['ef.attack']], rr = p[INDEX['ef.release']], kfa = 1 - Math.exp(-1 / sr / ra), kfr = 1 - Math.exp(-1 / sr / rr), kd = 1 - Math.exp(-1 / sr / 0.05), ku = 1 - Math.exp(-1 / sr / 0.35);
     for (let i = 0; i < n; i++, this.n++) {
       if (this.n % TICK === 0) this.tick();
       // cables: last sample's outputs into this sample's inputs
       if (cables.length) { for (const c of cables) m[c.d] = 0; for (const c of cables) m[c.d] += o[c.s] * c.a; }
 
       // sequencer
+      if (patched[I['seq.rst']]) { const x = m[I['seq.rst']]; if (!this.rst && x > 0.02) { this.rst = true; seq.i = -1; seq.t = 1; seq.dir = 1; } else if (this.rst && x < 0.005) this.rst = false; }
       seq.since++;
       if (seq.run) {
         if (patched[I.clock]) { const x = m[I.clock]; if (!seq.high && x > 0.02) { seq.high = true; this.step(); } else if (seq.high && x < 0.005) seq.high = false; }
@@ -301,33 +319,51 @@ export class Engine {
       o[O.l2] = this.lfo[1].run(patched[I['l2.rate']] ? Math.min(0.2, this.kl2 * Math.pow(2, clamp(m[I['l2.rate']] * 4, -10, 10))) : this.kl2, p[l2]);
       o[O.wander] = this.wan.run(0.35 / sr, 6);
 
+      for (let j = 0; j < 2; j++) {   // the clashes' own rate oscillators, and sample & hold
+        const d = ids.d[4 + j], c = this.cl[j]; c.r += p[d.rate] * (p[d.x10] ? 10 : 1) / sr; if (c.r >= 1) c.r -= 1; o[O.r5 + j] = 1 - 4 * Math.abs(c.r - 0.5);
+        if (this.used[O.sh1 + j]) { const q = this.sh[j], ci = I['sh1.clk'] + j * 2, x = patched[ci] ? m[ci] : o[O.r5 + j]; if (!q.hi && x > 0.02) { q.hi = true; q.v = patched[ci - 1] ? m[ci - 1] : rnd() * 2 - 1; } else if (q.hi && x < 0.005) q.hi = false; o[O.sh1 + j] = q.v; }
+      }
+      let vib = 1; if (this.vibT || this.vib > 1e-4) { this.vib += (this.vibT - this.vib) * 0.0002; this.vph += 5.4 / sr; if (this.vph >= 1) this.vph -= 1; vib = Math.pow(2, this.vib * 0.45 / 12 * Math.sin(TAU * this.vph)); }
+
       // drones and voices into the two filters
       let A = 0, B = 0, hl = 0, hr = 0; const shAdd = m[I.shape], cross = m[I.cross] * 3;
       for (let j = 0; j < 8; j++) {
-        const pj = patched[j] ? Math.pow(2, clamp(m[j] * 3, -9, 9)) : 1;
+        let pj = patched[j] ? Math.pow(2, clamp(m[j] * this.cvk[j] * 3, -9, 9)) : 1;
         let t = aim[j]; if (patched[8 + j]) t = clamp(t + m[8 + j], 0, 1.2);
         amp[j] += (t - amp[j]) * ka;
         let x;
         if (j < 4) x = amp[j] > 1e-5 || patched[8 + j] ? this.sw[j].run(clamp(p[shId[j]] + shAdd, 0, 1), pj) : 0;
-        else if (j < 6) x = this.cl[j - 4].run(pj, cross);
-        else { const v = vo[j - 6]; x = v.run(clamp((H ? v.sh : p[vs[j - 6]]) + shAdd, 0, 1), H ? v.sb : p[sub[j - 6]], pj) * v.env; }
+        else if (j < 6) {
+          const d = ids.d[j], fi = I['d5.fmi'] + j - 4, f = p[d.fm], r = o[O.r5 + j - 4]; if (p[d.fmon] || patched[fi]) pj *= Math.pow(2, clamp(f * f * 4 * ((p[d.fmon] ? r : 0) + (patched[fi] ? m[fi] : 0)), -9, 9));
+          x = this.cl[j - 4].run(pj, cross); if (p[d.noise]) x += (rnd() * 2 - 1) * p[d.noise] * p[d.noise] * 0.9; if (p[d.amon]) x *= 0.5 + 0.5 * r;
+        }
+        else {
+          const v = vo[j - 6], q = ids.v[j - 6], vi = I['v1.volt'] + j - 6, si = I['v1.shp'] + j - 6, sa = patched[si] ? m[si] * p[q.sha] : 0; if (patched[vi]) pj *= Math.pow(2, clamp(m[vi] * 3, -9, 9)); pj *= vib; v.pw = p[q.pw] + sa;
+          if (j === 7 && patched[I['v2.sync']]) { const x = m[I['v2.sync']]; if (!v.hi && x > 0.005) { v.hi = true; v.t = v.u = 0; } else if (v.hi && x < 0) v.hi = false; }
+          x = v.run(clamp((H ? v.sh : p[vs[j - 6]]) + shAdd + sa, 0, 1), H ? v.sb : p[sub[j - 6]], pj) * v.env; }
         o[O.d1 + j] = x;
         if (H && j > 5) { const v = vo[j - 6]; v.w += ((v.own ? 1 : 0) - v.w) * ka; if (v.w > 1e-4) { const y = this.hf[j - 6].run(x * v.w, v.hg) * v.lv * this.hgain; hl += y * (j === 6 ? 1 : 0.8); hr += y * (j === 6 ? 0.8 : 1); } x *= 1 - v.w; }
         x *= amp[j]; const r = this.routes[j]; A += x * r[0]; B += x * r[1];
         const ax = x < 0 ? -x : x; if (ax > this.meters[j]) this.meters[j] = ax;
       }
       o[O.e1] = vo[0].env; o[O.e2] = vo[1].env; o[O.seqcv] = seq.cv; o[O.seqgate] = seq.gate && seq.run ? 1 : 0; o[O.keyy] = this.touchs;
-      for (let j = 0; j < 6; j++) o[O.p1 + j] = this.lights[j];
+      for (let j = 0; j < 6; j++) { o[O.p1 + j] = this.lights[j]; o[O.ed1 + j] = this.swell[j]; }
+      o[O.clk] = seq.run && seq.t < 0.5 ? 1 : 0; o[O.trg] = this.trg > 0 ? (this.trg--, 1) : 0; o[O.kg1] = vo[0].key !== null ? 1 : 0; o[O.kg2] = vo[1].key !== null ? 1 : 0; o[O.kcv] = (vo[0].note - 48 - p[INDEX.root]) / 36;
+      if (X) {   // sound from outside goes through the filters like everything else
+        if (X.ext) { const g = p[INDEX['ext.level']], q = p[INDEX['ext.route']] * Math.PI / 2, x = (X.ext[0][i] + X.ext[1][i]) * 0.5 * g * g * 1.4; A += x * Math.cos(q); B += x * Math.sin(q); }
+        if (X.pre) { const g = p[INDEX['pre.gain']], y = sat(X.pre[i] * (0.5 + g * g * 30)), a = Math.abs(y), v = p[INDEX['pre.level']], q = p[INDEX['pre.route']] * Math.PI / 2; this.pf += (a - this.pf) * (a > this.pf ? kfa : kfr); if (a > this.pl) this.pl = a; A += y * v * v * Math.cos(q); B += y * v * v * Math.sin(q); }
+      } else if (this.pf) { this.pf *= 0.999; if (this.pf < 1e-5) this.pf = 0; }
+      o[O.ef] = Math.min(1, this.pf * 1.5); o[O.efg] = this.pf > 0.08 ? 1 : 0;
 
       for (let j = 0; j < 2; j++) {
         const f = this.fi[j], c = I['f1.cut'] + j;
-        if (patched[c]) f.g = tanish(Math.PI * clamp(this.gA[j] * Math.pow(2, clamp(m[c] * 5, -10, 10)), 16, sr * 0.42) / (2 * sr));
+        if (patched[c] || patched[I['f.cv']]) f.g = tanish(Math.PI * clamp(this.gA[j] * Math.pow(2, clamp((patched[I['f.cv']] ? m[c] + m[I['f.cv']] * p[INDEX['f.cv']] : m[c]) * 5, -10, 10)), 16, sr * 0.42) / (2 * sr));
         else f.g += (this.dg[j] - f.g) * 0.06;
         o[O.f1 + j] = f.out = f.run((j ? B : A) * 0.8, f.g);
       }
       const a = this.fi[0].out, b = this.fi[1].out;
       const loud = Math.abs(a) + Math.abs(b); this.fol += (loud - this.fol) * (loud > this.fol ? 0.004 : 0.00012);
-      o[O.follow] = Math.min(1, this.fol * 1.5); o[O.jx] = p[jx]; o[O.jy] = p[jy];
+      o[O.follow] = Math.min(1, this.fol * 1.5); o[O.jx] = clamp(p[jx] + p[INDEX['joy.ox']], -1, 1); o[O.jy] = clamp(p[jy] + p[INDEX['joy.oy']], -1, 1);
       let l = a * this.al + b * this.ar, r = a * this.ar + b * this.al;
       if (this.dirt > 0.001) { l = sat(l * this.dGain) * this.dMake; r = sat(r * this.dGain) * this.dMake; }
       if (H) {   // the song steps back while you play, and your notes join it here
@@ -367,7 +403,7 @@ export class Engine {
     this.n -= this.n % TICK; this.tick(true);
   }
   read() {   // for the meters on the page; clears the peaks
-    const r = { v: Array.from(this.meters), l: this.pkL, r: this.pkR, step: this.seq.run ? this.seq.i : -1, lfo: [this.o[O.l1], this.o[O.l2]], env: [this.vo[0].env, this.vo[1].env], cut: this.gain, bad: this.rescued || 0 };
+    const r = { v: Array.from(this.meters), l: this.pkL, r: this.pkR, step: this.seq.run ? this.seq.i : -1, lfo: [this.o[O.l1], this.o[O.l2]], env: [this.vo[0].env, this.vo[1].env], cut: this.gain, bad: this.rescued || 0, swell: Array.from(this.swell), keys: this.vo.map((v) => (v.key !== null ? 1 : 0)), rates: [this.o[O.r5], this.o[O.r6]], pre: this.pl, ef: this.o[O.ef], efg: this.o[O.efg], joy: [this.o[O.jx], this.o[O.jy]] }; this.pl = 0;
     this.meters.fill(0); this.pkL = this.pkR = 0; return r;
   }
 }
