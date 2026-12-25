@@ -1,7 +1,7 @@
 // Synth: Charon, a drone and ambient synthesizer. This page is the panel; the sound is made in ../synth/engine.js,
 // which runs in the browser's audio thread (../synth/worklet.js). Nothing leaves the computer.
 import { h, icon, clear, api, toast, saveFile, modal, input, confirmBox, seg } from '../ui.js';
-import { PARAMS, INDEX, OUTS, INS, FX, SCALES, ROOTS, MAX_CABLES, EMPTY, toValue, toPos, clean, cleanPatch, stepToNote, noteToHz } from '../synth/spec.js';
+import { PARAMS, INDEX, OUTS, INS, FX, SCALES, ROOTS, MAX_CABLES, EMPTY, rigged, toValue, toPos, clean, cleanPatch, stepToNote, noteToHz } from '../synth/spec.js';
 import { FACTORY } from '../synth/patches.js';
 import { MOODS, LENGTHS, KINDS, KEYSOUNDS, MIX, FORMS, STYLES, MOMENTS, firstForm, styleOf } from '../synth/moods.js';
 import { CHORDS, CHORDSOUNDS, chordOf, padsOf } from '../synth/chords.js';
@@ -15,7 +15,7 @@ import { filePlayer } from './synth_file.js';
 import { pedalPage } from './synth_pedal.js';
 import { metroBar } from './synth_metro.js';
 import { lesson, words } from './synth_learn.js';
-import { turnable, resetDot, resetIn, resetBtn, addSectionResets, popups } from './synth_kit.js';
+import { turnable, resetDot, resetIn, resetBtn, addSectionResets, popups, grab } from './synth_kit.js';
 import { explain } from './synth_help.js';
 import { trackpad, canCatch } from './synth_touch.js';
 import { solarPanel, microFace } from './synth_gear.js';
@@ -56,8 +56,10 @@ export default async function synth(view, ctx) {
   if (kept && kept.M && kept.base) { base = cleanPatch(kept.base); for (const k in M) M[k] = Math.min(1, Math.max(-1, Number(kept.M[k]) || 0)); }
   // The drawn panel keeps a sound of its own, apart from Simple and Everything. It starts with everything at zero, to learn it from the beginning
   const zero = () => ({ name: ZERO, S: cleanPatch(EMPTY), orig: cleanPatch(EMPTY), M: { ...FLAT }, base: null }), away = (q) => (q && q.S ? { name: q.name || '', S: cleanPatch(q.S), orig: cleanPatch(q.orig || q.S), M: { ...FLAT, ...q.M }, base: q.base ? cleanPatch(q.base) : null } : null);
+  // The panel is wired its own way inside (rig in spec.js). A sound from elsewhere is told so; an untouched zero becomes today's zero, and knobs you had turned stay
+  const asMachine = (q) => { if (q.S.p.rig) return q; if (q.name !== ZERO) return { ...q, S: rigged(q.S), orig: rigged(q.orig) }; const z = cleanPatch(EMPTY), s = cleanPatch(q.S); for (const id in s.p) if (id !== 'volume' && s.p[id] === q.orig.p[id]) s.p[id] = z.p[id]; return { ...q, S: s, orig: z }; };
   let where = cfg.panel ? 'panel' : 'main', other = null; try { other = away(JSON.parse(localStorage.getItem(KEEP + '.other'))); } catch (e) { /* none yet */ } const keepOther = () => { try { localStorage.setItem(KEEP + '.other', JSON.stringify(other)); } catch (e) { /* full */ } };
-  const firstZero = cfg.panel && !cfg.zeroed; if (firstZero) { other = { name, S, orig, M, base }; keepOther(); ({ name, S, orig, M, base } = zero()); S.p.volume = other.S.p.volume; } if (cfg.panel) { cfg.zeroed = true; keepCfg(); }
+  const firstZero = cfg.panel && !cfg.zeroed; if (firstZero) { other = { name, S, orig, M, base }; keepOther(); ({ name, S, orig, M, base } = zero()); S.p.volume = other.S.p.volume; } if (cfg.panel) { cfg.zeroed = true; keepCfg(); ({ name, S, orig, M, base } = asMachine({ name, S, orig, M, base })); }
   cfg.on = { drone: 1, mod: 0, pan: 0, ...cfg.on };   // which synths are switched on
   const did = (what) => coach && coach.did(what);
   let ac = null, node = null, out = null, starting = null, rec = null, alive = true, built = false, mine = null, saved = [], beats = [];   // built = the page is up; mine = the chord you're holding when no song plays
@@ -75,7 +77,7 @@ export default async function synth(view, ctx) {
           await c.audioWorklet.addModule(new URL('../synth/worklet.js', import.meta.url).href);
           if (ac !== c) return;
           out = new GainNode(c, { gain: 0 });
-          node = new AudioWorkletNode(c, 'charon', { numberOfInputs: 3, outputChannelCount: [2], processorOptions: { p: S.p, cables: S.cables, song: song && song.opts, drums: cfg.drums, pedal: cfg.pedal, metro: metro.init(), snap: snap(), chordset: cfg.chords, pan: steel.init(), arp: cfg.arp, nx: nix.init(), play: cfg.on } });
+          node = new AudioWorkletNode(c, 'charon', { numberOfInputs: 3, outputChannelCount: [2], processorOptions: { p: S.p, cables: S.cables, song: song && song.opts, drums: cfg.drums, pedal: cfg.pedal, metro: metro.init(), snap: snap(), chordset: cfg.chords, pan: steel.init(), arp: cfg.arp, ...(panel ? panel.init() : {}), nx: nix.init(), play: cfg.on } });
           node.port.onmessage = ({ data }) => { if (data.pcm) spec.add(data.pcm); else if (data.played) data.played.forEach((id) => keysEl.children[+id.slice(1)]?.classList.remove('wait')); else if (data.tick) { if (alive && ac) metro.tick(data.tick); } else if (data.m) { meter(data.m); if (data.m.hits) flash(data.m.hits); if (alive && ac) { tide.meter(data.m); steel.meter(data.m); nix.meter(data.m); } } else if (data.struck) { if (alive && ac) steel.struck(data.struck); } else if (data.rec) recAdd(data.rec); else if (data.recEnd) recSave(); else if ('loopOut' in data) tide.loopOut(data.loopOut); else if (data.songEnd) songOver(); };
           node.onprocessorerror = () => { toast('The synth’s audio stopped. Turn it off and on again.', 'err'); };
           node.connect(out).connect(c.destination); spec.listen(c.sampleRate);
@@ -98,7 +100,7 @@ export default async function synth(view, ctx) {
   const wakeUp = () => { if (!document.hidden && ac && ac.state !== 'running') ac.resume(); }; document.addEventListener('visibilitychange', wakeUp);   // a phone call or the lock screen pauses the sound
   let keepT;
   const store = () => { const q = song ? song.before : { name, S, M, base, orig }; try { localStorage.setItem(KEEP, JSON.stringify({ name: q.name, ...q.S, orig: q.orig, ...(q.base ? { M: q.M, base: q.base } : {}) })); } catch (e) { /* full */ } };
-  if (firstZero) store();
+  if (firstZero || cfg.panel) store();
   const keep = () => { clearTimeout(keepT); keepT = setTimeout(store, 250); };
   function set(id, v, from) {
     v = clean(par(id), v); if (S.p[id] === v) return;
@@ -109,7 +111,7 @@ export default async function synth(view, ctx) {
   function load(patch, title, remember = true, from = null) {
     if (song) { send({ cut: true }); restore(); }
     if (remember) keepUndo(); if (built) heard();
-    const vol = S.p.volume; S = cleanPatch(patch); S.p.volume = vol; orig = from || copy(S); name = title; base = null; M = { ...FLAT }; paintM();   // loudness is yours, not the patch's
+    const vol = S.p.volume; S = cfg.panel ? rigged(patch) : cleanPatch(patch); S.p.volume = vol; orig = from || copy(S); name = title; base = null; M = { ...FLAT }; paintM();   // loudness is yours, not the patch's
     mine = null; send({ quiet: true }); send({ set: S.p }); send({ cables: S.cables });
     paintAll();
     held.clear(); drawKeys(); drawCables(); drawName(); chordUI(); keep();
@@ -181,34 +183,41 @@ export default async function synth(view, ctx) {
   // ---------------------------------------------------------- patch cables
   const jackO = {}, jackI = {}, svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'sy-wires');
   const list = h('div.sy-cables'), bay = h('div.sy-bay');
-  let from = null, ghost = null;
-  const colour = (id) => CABLE[OUTS.findIndex((o) => o[0] === id) % CABLE.length], label = (a, id) => a.find((x) => x[0] === id)[1];
-  function plug(a, b, depth = 0.5) {
+  let from = null, ghost = null, cut = null;   // from = the socket you started at, [side, id]; cut = the cable you clicked
+  const colour = (id) => CABLE[OUTS.findIndex((o) => o[0] === id) % CABLE.length], label = (a, id) => (panel && cfg.panel && panel.nameOf(a === OUTS ? 'o' : 'i', id)) || a.find((x) => x[0] === id)[1];
+  function plug(a, b, depth = S.p.rig ? 1 : 0.5) {
     if (S.cables.some((c) => c[0] === a && c[1] === b)) return toast('Those two are already connected');
     if (S.cables.length >= MAX_CABLES) return toast(`That’s all ${MAX_CABLES} cables`);
     S.cables.push([a, b, depth]); recable(); return null;
   }
   const recable = () => { fold(); send({ cables: S.cables }); drawCables(); keep(); };
-  function choose(id) { from = from === id ? null : id; for (const k in jackO) jackO[k].classList.toggle('sel', k === from); bay.classList.toggle('aim', !!from); }
+  const joined = (a, b) => S.cables.some((c) => c[0] === a && c[1] === b), isCut = (c) => cut && c[0] === cut[0] && c[1] === cut[1], pickWire = (c) => { if (!c && !cut) return; cut = c; wires(); };
+  function cutWire() { if (!cut) return false; const left = S.cables.filter((c) => !isCut(c)); cut = null; if (left.length === S.cables.length) return false; if (!song) keepUndo(); S.cables = left; recable(); return true; }
+  function choose(q) {   // lights up every socket it could go into
+    from = q; if (q) pickWire(null); bay.classList.toggle('aim', !!q); for (const [side, all] of [['o', jackO], ['i', jackI]]) for (const k in all) { all[k].classList.toggle('sel', !!q && q[0] === side && q[1] === k); all[k].classList.toggle('may', !!q && q[0] !== side && !joined(...(side === 'i' ? [q[1], k] : [k, q[1]]))); all[k].classList.remove('here'); }
+  }
+  const nearJack = (x, y, side) => { let best = null, d = 40; const all = side === 'o' ? jackO : jackI; for (const k in all) { if (!all[k].offsetParent) continue; const r = all[k].firstChild.getBoundingClientRect(), z = Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y); if (z < d) { d = z; best = k; } } return best; };
+  const joinTo = (q, k) => (q[0] === 'o' ? plug(q[1], k, q[2]) : plug(k, q[1], q[2]));
   const jack = (side, [id, l, tip]) => {
-    const el = h('button.sy-jack', { type: 'button', title: tip || l, 'aria-label': `${side === 'o' ? 'Output' : 'Input'}: ${l}` }, h('i'), h('span', l));
-    if (side === 'o') {
-      el.style.setProperty('--c', colour(id)); jackO[id] = el; if (panel && panel.has('o', id)) el.classList.add('onpanel'); let moved = false;
-      el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); moved = false; ghost = { id, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; });
-      el.addEventListener('pointermove', (e) => { if (!ghost) return; ghost.x = e.clientX; ghost.y = e.clientY; if (Math.hypot(ghost.x - ghost.x0, ghost.y - ghost.y0) > 6) { moved = true; if (from !== id) choose(id); wires(); } });
-      el.addEventListener('pointerup', (e) => { if (!ghost) return; ghost = null; if (!moved) { choose(id); return; } const t = document.elementFromPoint(e.clientX, e.clientY)?.closest('.sy-jack'), k = Object.keys(jackI).find((x) => jackI[x] === t); choose(null); from = null; if (k) plug(id, k); else wires(); });
-      el.addEventListener('pointercancel', () => { ghost = null; choose(null); wires(); });
-      el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(id); } });
-    } else { jackI[id] = el; if (panel && panel.has('i', id)) el.classList.add('onpanel'); el.addEventListener('click', () => { if (!from) { toast('Pick an output first, then an input'); return; } const a = from; choose(null); plug(a, id); }); }
+    const el = h('button.sy-jack', { type: 'button', title: tip || l, 'aria-label': `${side === 'o' ? 'Output' : 'Input'}: ${l}` }, h('i'), h('span', l)); let at = null, went = false;
+    (side === 'o' ? jackO : jackI)[id] = el; if (side === 'o') el.style.setProperty('--c', colour(id)); if (panel && panel.has(side, id)) el.classList.add('onpanel');
+    const tapped = () => { const a = from; if (!a) return choose([side, id]); choose(null); if (a[0] !== side) return joinTo(a, id); if (a[1] !== id) choose([side, id]); return null; };
+    el.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); el.setPointerCapture(e.pointerId); at = [e.clientX, e.clientY]; went = false; });
+    el.addEventListener('pointermove', (e) => { if (!at) return; if (!went) { if (Math.hypot(e.clientX - at[0], e.clientY - at[1]) < 6) return; went = true; const w = side === 'i' && S.cables.filter((c) => c[1] === id).pop(); if (w) { if (!song) keepUndo(); S.cables = S.cables.filter((c) => c !== w); recable(); } choose(w ? ['o', w[0], w[2]] : [side, id]); } ghost = { q: from, x: e.clientX, y: e.clientY }; const to = from[0] === 'o' ? 'i' : 'o', n = nearJack(e.clientX, e.clientY, to); for (const k in (to === 'o' ? jackO : jackI)) (to === 'o' ? jackO : jackI)[k].classList.toggle('here', k === n); wires(); });
+    el.addEventListener('pointerup', (e) => { if (!at) return; at = null; if (!went) { tapped(); return; } const q = from, k = nearJack(e.clientX, e.clientY, q[0] === 'o' ? 'i' : 'o'); ghost = null; choose(null); if (k) joinTo(q, k); wires(); });
+    el.addEventListener('pointercancel', () => { at = null; ghost = null; choose(null); wires(); });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tapped(); } });
     return el;
   };
+  const node1 = (tag, at) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) e.setAttribute(k, at[k]); return e; };
   function wires() {
-    clear(svg); const b = bay.getBoundingClientRect(); if (!b.width) return; svg.setAttribute('viewBox', `0 0 ${b.width} ${b.height}`);
+    clear(svg); const b = bay.getBoundingClientRect(); if (!b.width) return; svg.setAttribute('viewBox', `0 0 ${b.width} ${b.height}`); const tops = [];
     const mid = (el) => { const r = el.querySelector('i').getBoundingClientRect(); return [r.left + r.width / 2 - b.left, r.top + r.height / 2 - b.top]; };
-    const line = (p, q, c, a) => { const w = document.createElementNS('http://www.w3.org/2000/svg', 'path'), sag = 24 + Math.hypot(p[0] - q[0], p[1] - q[1]) * 0.16; w.setAttribute('d', `M${p[0]} ${p[1]}C${p[0]} ${p[1] + sag} ${q[0]} ${q[1] + sag} ${q[0]} ${q[1]}`); w.setAttribute('stroke', c); w.setAttribute('stroke-width', 1.6 + Math.abs(a) * 2.6); svg.append(w); };
-    for (const [x, y, a] of S.cables) if (jackO[x].offsetParent && jackI[y].offsetParent) line(mid(jackO[x]), mid(jackI[y]), colour(x), a);
-    if (ghost) line(mid(jackO[ghost.id]), [ghost.x - b.left, ghost.y - b.top], colour(ghost.id), 0.5);
+    const line = (p, q, c, a, w) => { const sag = 24 + Math.hypot(p[0] - q[0], p[1] - q[1]) * 0.16, curve = [p, [p[0], p[1] + sag], [q[0], q[1] + sag], q], d = `M${p}C${curve.slice(1).join(' ')}`, on = w && isCut(w); if (on) svg.append(node1('path', { d, stroke: '#fff', 'stroke-width': 9 + Math.abs(a) * 2.6 })); svg.append(node1('path', { d, stroke: c, 'stroke-width': 1.6 + Math.abs(a) * 2.6 + (on ? 2 : 0) })); if (w) grab({ curve, on, name: `${label(OUTS, w[0])} into ${label(INS, w[1])}`, pick: () => pickWire(on ? null : w), cut: cutWire, make: node1, add: (n) => tops.push(n) }); };
+    for (const c of S.cables) if (jackO[c[0]].offsetParent && jackI[c[1]].offsetParent) line(mid(jackO[c[0]]), mid(jackI[c[1]]), colour(c[0]), c[2], c); svg.append(...tops);
+    if (ghost) line(mid((ghost.q[0] === 'o' ? jackO : jackI)[ghost.q[1]]), [ghost.x - b.left, ghost.y - b.top], ghost.q[0] === 'o' ? colour(ghost.q[1]) : '#aaa', 0.5);
   }
+  bay.addEventListener('pointerdown', () => pickWire(null));
   const DEPTH = { label: 'Depth', min: -1, max: 1, def: 0.5 };
   list.dataset.rs = ''; list.reset = () => { if (song || JSON.stringify(S.cables) === JSON.stringify(orig.cables)) return; S.cables = copy(orig.cables); recable(); };
   function drawCables() {
@@ -232,7 +241,7 @@ export default async function synth(view, ctx) {
     try { const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); if (ac !== c) { stream.getTracks().forEach((t) => t.stop()); return; } const n = c.createMediaStreamSource(stream); n.connect(node, 0, 1); plugged[k] = { node: n, stream }; panel.plugged(k, 'Microphone'); toast('The microphone is on. Use headphones, or it can howl'); } catch (e) { toast('The microphone wasn’t allowed', 'err'); }
   }
   const panel = solarPanel ? solarPanel({ par, get: (id) => S.p[id], set, bind, show, homeOf, isMoved, putBack, press, gate: (i, on) => { if (on) { heard(); power(true).then(() => send({ gate: [i, 1] })); } else send({ gate: [i, 0] }); }, cables: () => S.cables, plug, replug: (list) => { S.cables = list; recable(); }, colour, send, power, isOn: () => !!ac, sounding: () => !!ac && !!(cfg.on.drone || song), cfg, keepCfg, plugIn,
-    keyOn: (id, step, only, y) => { heard(); power(true).then(() => send({ touch: y, on: [id, stepToNote(S.p.scale, S.p.root, step), only] })); did('key'); }, keyOff: (id) => send({ off: id }), arp: (o) => arpSet(o), undo: () => { if (!song) keepUndo(); }, noteName: (i) => noteName(stepToNote(S.p.scale, S.p.root, i)), wipe: () => resetAll.click(), isPressed: (i) => pressed.has(i),
+    keyOn: (id, step, only, y, direct) => { heard(); power(true).then(() => send({ touch: y, on: [id, stepToNote(S.p.scale, S.p.root, step), only, direct] })); did('key'); }, toast, tempo: (v) => (v === undefined ? tempo.get() : tempo.set(v)), keyOff: (id) => send({ off: id }), arp: (o) => arpSet(o), undo: () => { if (!song) keepUndo(); }, noteName: (i) => noteName(stepToNote(S.p.scale, S.p.root, i)), wipe: () => resetAll.click(), isPressed: (i) => pressed.has(i),
     phones: (v) => { cfg.phones = v; keepCfg(); if (out && ac) out.gain.setTargetAtTime(v, ac.currentTime, 0.03); } }) : null;
 
   // ---------------------------------------------------------- sequencer + keys
@@ -279,11 +288,17 @@ export default async function synth(view, ctx) {
   const typing = (e) => e.target.closest?.('input:not([type=range]),select,textarea,[contenteditable]') || document.querySelector('.scrim') || e.ctrlKey || e.metaKey || e.altKey;
   const which = (e) => { const c = e.key.toLowerCase(), n = SCALES[S.p.scale][1].length; if (piano()) { const q = PIANO.indexOf(c); return q >= 0 ? q : null; } let k = LOW.indexOf(c); if (k >= 0) return k < Math.min(n, 16) ? k : null; k = HIGH.indexOf(c); return k >= 0 && k + n < rows() ? k + n : null; };
   const downKeys = new Map();   // physical key → what it plays, so letting go always matches
+  const cutters = () => (toMod() ? nix : cfg.panel && panel && root.dataset.at === 'play' ? panel : { cutWire }), letGo = () => { choose(null); pickWire(null); nix.letGo(); if (panel) panel.letGo(); };
   const onDown = (e) => {
-    if (typing(e) || e.repeat) return; if (root.classList.contains('at-pan')) { const c = e.key.toLowerCase(); if (steel.press(c)) e.preventDefault(); else if (DRUMKEYS.includes(c)) { e.preventDefault(); strike(DRUMKEYS.indexOf(c)); } return; } const k = which(e);
-    if (k !== null) { e.preventDefault(); downKeys.set(e.code, ['k', k]); tap(k, 0.3); } else if (toMod()) { const c = e.key.toLowerCase(); if (c === 'z' || c === 'x') shift(c === 'z' ? -1 : 1); else if (DRUMKEYS.includes(c)) { e.preventDefault(); strike(DRUMKEYS.indexOf(c)); } } else if (e.key.toLowerCase() === 'b') { downKeys.set(e.code, ['b']); build(true); } else if (panel && cfg.panel && !(song && cfg.handChords) && panel.key(e.key, true)) { downKeys.set(e.code, ['g', e.key]); } else if ((song ? cfg.handChords : cfg.simple) && e.key >= '1' && e.key <= '7') pickChord(+e.key - 1); else if (e.key >= '1' && e.key <= '6') { downKeys.set(e.code, ['p', +e.key - 1]); press(+e.key - 1, 1); } else if (DRUMKEYS.includes(e.key.toLowerCase())) { e.preventDefault(); strike(DRUMKEYS.indexOf(e.key.toLowerCase())); } else if (e.key.toLowerCase() === 'z') shift(-1); else if (e.key.toLowerCase() === 'x') shift(1);
+    if (e.defaultPrevented || typing(e)) return; if (e.key === 'Delete' || e.key === 'Backspace') { if (cutters().cutWire() || cutWire()) e.preventDefault(); return; } if (e.key === 'Escape') { letGo(); return; }
+    if (panel && cfg.panel && root.dataset.at === 'play') {   // the drawn machine: your keyboard is its plates, drone keys and joystick
+      if (!(song && cfg.handChords && /^Digit[1-7]$/.test(e.code)) && panel.key(e, true)) { e.preventDefault(); if (!e.repeat) downKeys.set(e.code, ['g', e.code]); return; }
+      if (e.repeat) return; const c = e.key.toLowerCase(); if (c === 'b') { downKeys.set(e.code, ['b']); build(true); } else if (song && cfg.handChords && e.key >= '1' && e.key <= '7') pickChord(+e.key - 1); else if (DRUMKEYS.includes(c)) { e.preventDefault(); strike(DRUMKEYS.indexOf(c)); } return;
+    }
+    if (e.repeat) return; if (root.classList.contains('at-pan')) { const c = e.key.toLowerCase(); if (steel.press(c)) e.preventDefault(); else if (DRUMKEYS.includes(c)) { e.preventDefault(); strike(DRUMKEYS.indexOf(c)); } return; } const k = which(e);
+    if (k !== null) { e.preventDefault(); downKeys.set(e.code, ['k', k]); tap(k, 0.3); } else if (toMod()) { const c = e.key.toLowerCase(); if (c === 'z' || c === 'x') shift(c === 'z' ? -1 : 1); else if (DRUMKEYS.includes(c)) { e.preventDefault(); strike(DRUMKEYS.indexOf(c)); } } else if (e.key.toLowerCase() === 'b') { downKeys.set(e.code, ['b']); build(true); } else if ((song ? cfg.handChords : cfg.simple) && e.key >= '1' && e.key <= '7') pickChord(+e.key - 1); else if (e.key >= '1' && e.key <= '6') { downKeys.set(e.code, ['p', +e.key - 1]); press(+e.key - 1, 1); } else if (DRUMKEYS.includes(e.key.toLowerCase())) { e.preventDefault(); strike(DRUMKEYS.indexOf(e.key.toLowerCase())); } else if (e.key.toLowerCase() === 'z') shift(-1); else if (e.key.toLowerCase() === 'x') shift(1);
   };
-  const onUp = (e) => { const d = downKeys.get(e.code); if (!d) return; downKeys.delete(e.code); if (d[0] === 'k') up(d[1]); else if (d[0] === 'b') build(false); else if (d[0] === 'g') panel.key(d[1], false); else press(d[1], 0); };
+  const onUp = (e) => { const d = downKeys.get(e.code); if (!d) return; downKeys.delete(e.code); if (d[0] === 'k') up(d[1]); else if (d[0] === 'b') build(false); else if (d[0] === 'g') panel.key({ code: d[1] }, false); else press(d[1], 0); };
   const onBlur = () => { downKeys.clear(); build(false); if (!latch) upAll(); [...pressed].forEach((i) => press(i, 0)); if (panel) panel.release(); };
   document.addEventListener('keydown', onDown); document.addEventListener('keyup', onUp); window.addEventListener('blur', onBlur); window.addEventListener('resize', wires);
 
@@ -414,7 +429,7 @@ export default async function synth(view, ctx) {
   const tempoEl = dial({ label: 'Speed', min: 40, max: 140, def: DRUMS.tempo, fmt: 'bpm' }, () => cfg.drums.tempo, (v) => setTempo(v), { label: 'Speed', tip: 'Beats a minute, for the drums, the pedal and the metronome. A song keeps its own time' }); tempoEl.paint();
   // ---- one speed for everything that isn't a song
   const setTempo = (v) => { if (S.p['seq.on'] && !cfg.drums.on && !song) { set('seq.bpm', v); return; } v = Math.min(140, Math.max(40, Math.round(v))); beatOn({ tempo: v }); send({ metro: { tempo: v } }); tide.tempo(v); tempoEl.paint(); metro.paint(); };
-  const metro = metroBar({ cfg, keepCfg, send, power, audio: () => ac, tempo: { set: setTempo, get: () => (S.p['seq.on'] && !cfg.drums.on && !song ? S.p['seq.bpm'] : cfg.drums.tempo) } });
+  const tempo = { set: setTempo, get: () => (S.p['seq.on'] && !cfg.drums.on && !song ? S.p['seq.bpm'] : cfg.drums.tempo) }, metro = metroBar({ cfg, keepCfg, send, power, audio: () => ac, tempo });
   const strike = (i) => { power(true).then(() => send({ hit: [i, 0.9] })); }, padEls = PADS.map((p, i) => h('button.sy-pad', { type: 'button', tabindex: '-1', onpointerdown: (e) => { if (e.button) return; e.preventDefault(); strike(i); } }, h('b', p), h('small', DRUMKEYS[i].toUpperCase())));
   // ---- your own beat: 6 drums by 16 steps a bar, 1 to 8 bars, one bar on screen at a time. Each hit is a digit: 3 soft, 6 normal, 9 hard, . = nothing
   const LOUD = [[3, 'Soft'], [6, 'Normal'], [9, 'Hard']], tier = (c) => (c === '.' ? '.' : +c < 5 ? '3' : +c < 8 ? '6' : '9'), undo = []; let brush = '6', stroke = null, spot = -1, litAt = -1, barAt = 0; const barsN = () => cfg.drums.pat[0].length / 16; cfg.drums.pat = cfg.drums.pat.map((l) => [...l].map(tier).join(''));
@@ -515,10 +530,10 @@ export default async function synth(view, ctx) {
   const rootSel = pick('root'), scaleSel = pick('scale');
   const adv = (el) => { el.classList.add('adv'); return el; }, full = (el) => { el.classList.add('adv', 'full'); return el; }, easy = (el) => { el.classList.add('easy'); return el; };
   function swap() {   // the panel's own sound and the other views' change places. A song that's playing finishes first
-    const to = cfg.panel ? 'panel' : 'main'; if (to === where || song) return; const vol = S.p.volume, q = other || (to === 'panel' ? zero() : { name: FACTORY[0].name, S: cleanPatch(FACTORY[0]), orig: cleanPatch(FACTORY[0]), M: { ...FLAT }, base: null }); build(false); clearInterval(buildT); buildT = null; b = 0; leant = {}; buildEl.style.setProperty('--v', 0);
+    const to = cfg.panel ? 'panel' : 'main'; if (to === where || song) return; const vol = S.p.volume, q = other || (to === 'panel' ? zero() : { name: FACTORY[0].name, S: cleanPatch(FACTORY[0]), orig: cleanPatch(FACTORY[0]), M: { ...FLAT }, base: null }); if (to === 'panel') Object.assign(q, asMachine(q)); build(false); clearInterval(buildT); buildT = null; b = 0; leant = {}; buildEl.style.setProperty('--v', 0);
     other = { name, S, orig, M, base }; where = to; if (to === 'panel') cfg.zeroed = true; keepCfg(); keepOther(); ({ name, S, orig, M, base } = q); S.p.volume = vol; past.length = 0; undoBtn.disabled = true; mine = null; send({ quiet: true }); send({ set: S.p }); send({ cables: S.cables }); held.clear(); paintAll(); paintM(); drawKeys(); drawCables(); drawName(); chordUI(); store();
   }
-  function setView(v) { const simple = v === 'simple'; cfg.simple = simple; cfg.panel = v === 'panel'; keepCfg(); swap(); swUI(); upAll(); if (panel) panel.release(); root.classList.toggle('simple', simple); root.classList.toggle('panel', cfg.panel); if (coach && !simple) coach.stop(); drawKeys(); if (!simple) { paintAll(); drawCables(); } if (panel) panel.show(cfg.panel); }
+  function setView(v) { const simple = v === 'simple'; cfg.simple = simple; cfg.panel = v === 'panel'; keepCfg(); swap(); swUI(); upAll(); if (panel) panel.release(); root.classList.toggle('simple', simple); root.classList.toggle('panel', cfg.panel); if (coach && !simple) coach.stop(); drawKeys(); if (!simple) { paintAll(); drawCables(); } if (panel) panel.show(cfg.panel); drawKeys(); }
   function teach() { if (root.dataset.at !== 'play') ctx.go('/synth'); if (!cfg.simple) { setView('simple'); views.replaceWith(views = viewSeg()); } if (coach) coach.close(); coach = lesson(root, { recipe: ([, p, m]) => { load(FACTORY.find((f) => f.name === p), p); for (const k in m) macro(k, m[k]); paintM(); power(true); }, onEnd: () => { coach = null; cfg.learned = true; keepCfg(); } }); }
   // ---------------------------------------------------------- the spectrogram
   const specCfg = cfg.spec = Object.assign({ gain: -10, range: 90 }, cfg.spec), spec = specview({ live: true, cfg: specCfg, keep: keepCfg, name: () => `Charon - ${name || 'Untitled'}`, home: { notes: [27.5, 14080], even: [0, 10000] } });
@@ -554,11 +569,11 @@ export default async function synth(view, ctx) {
   const nTouch = () => SCALES[S.p.scale][1].length * 2 + 1 <= 26 ? SCALES[S.p.scale][1].length * 2 + 1 : 25, noteAt = (i) => stepToNote(S.p.scale, S.p.root, i + oct * SCALES[S.p.scale][1].length);
   const tpHow = {}, pad1 = canCatch() ? trackpad({ cfg, keepCfg, count: nTouch, noteAt, name: (i) => noteName(noteAt(i)).replace(/ .*/, ''), isRoot: (i) => i % SCALES[S.p.scale][1].length === 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches,
     play: (n, y, i) => { tpHow[i] = noteOn('tp' + i, n, y); did('key'); }, stop: (i) => noteOff('tp' + i, tpHow[i]), touch: (y) => send({ touch: y }), turn: (id, d) => { macro(id, Math.min(1, Math.max(-1, M[id] + d))); paintM(); if (!cfg.simple) paintAll(); } }) : null; if (pad1) ['scale', 'root'].forEach((k) => bind(k, () => pad1.redraw()));
-  const arpSet = (o) => { Object.assign(cfg.arp, o); keepCfg(); upAll(); send({ arp: cfg.arp }); arpUI(); }, arpSel = h('select.sy-sel', { 'aria-label': 'Arpeggiator', title: 'Hold some keys and they play one after another, in time with the beat', onchange: () => { arpSet({ mode: +arpSel.value }); arpSel.blur(); } }, ARPS.map(([n, d], i) => h('option', { value: String(i), title: d }, i ? `Arpeggio: ${n.toLowerCase()}` : 'No arpeggio'))), arpRate = h('select.sy-sel', { 'aria-label': 'Arpeggio speed', title: 'How many notes in a beat', onchange: () => { arpSet({ rate: +arpRate.value }); arpRate.blur(); } }, [[1, '1 a beat'], [2, '2 a beat'], [4, '4 a beat']].map(([v, l]) => h('option', { value: String(v) }, l))), arpUI = () => { arpSel.value = String(cfg.arp.mode); arpRate.value = String(cfg.arp.rate); arpRate.hidden = !cfg.arp.mode; if (panel) panel.touchUI(); };
+  const arpSet = (o) => { Object.assign(cfg.arp, o); keepCfg(); upAll(); if (panel && cfg.panel) panel.tell(); else send({ arp: cfg.arp }); arpUI(); }, arpSel = h('select.sy-sel', { 'aria-label': 'Arpeggiator', title: 'Hold some keys and they play one after another, in time with the beat', onchange: () => { arpSet({ mode: +arpSel.value }); arpSel.blur(); } }, ARPS.map(([n, d], i) => h('option', { value: String(i), title: d }, i ? `Arpeggio: ${n.toLowerCase()}` : 'No arpeggio'))), arpRate = h('select.sy-sel', { 'aria-label': 'Arpeggio speed', title: 'How many notes in a beat', onchange: () => { arpSet({ rate: +arpRate.value }); arpRate.blur(); } }, [[0.5, '1 in 2 beats'], [1, '1 a beat'], [2, '2 a beat'], [4, '4 a beat'], [8, '8 a beat']].map(([v, l]) => h('option', { value: String(v) }, l))), arpUI = () => { arpSel.value = String(cfg.arp.mode); arpRate.value = String(cfg.arp.rate); arpRate.hidden = !cfg.arp.mode; if (panel) panel.touchUI(); };
   const side = panel ? h('div.gr-side', h('div.lbl-x', 'Extras: not on the real machine'),
-    ...[[1, 1], [2, 2], [3, 6], [4, 7]].map(([i, n]) => card(`Voice ${n}`, DC[i - 1], null, h('div.sy-knobs', ['pitch', 'spread', 'shape', 'drift', 'tangle', 'bend'].map((k) => knob(`d${i}.${k}`))), pick(`d${i}.stack`))),
-    ...[[5, 3], [6, 8]].map(([i, n]) => card(`Voice ${n}`, DC[i - 1], null, h('div.sy-knobs', ['ratio', 'cross', 'tone', 'bend'].map((k) => knob(`d${i}.${k}`))), pick(`d${i}.mode`))),
-    ...[[1, 4], [2, 5]].map(([i, n]) => card(`Voice ${n}`, i === 1 ? 'magenta' : 'blue', pick(`v${i}.src`), h('div.sy-knobs', ['shape', 'detune', 'sub', 'glide'].map((k) => knob(`v${i}.${k}`))))),
+    ...[[1, 1], [2, 2], [3, 4], [4, 5]].map(([i, n]) => card(`Drone ${n}`, DC[i - 1], null, h('div.sy-knobs', ['pitch', 'spread', 'shape', 'drift', 'tangle', 'bend'].map((k) => knob(`d${i}.${k}`))), pick(`d${i}.stack`))),
+    ...[[5, 3], [6, 6]].map(([i, n]) => card(`Drone ${n}`, DC[i - 1], null, h('div.sy-knobs', ['ratio', 'cross', 'tone', 'bend'].map((k) => knob(`d${i}.${k}`))), pick(`d${i}.mode`))),
+    ...[[1, 'A'], [2, 'B']].map(([i, n]) => card(`VCO ${n}`, i === 1 ? 'magenta' : 'blue', pick(`v${i}.src`), h('div.sy-knobs', ['shape', 'detune', 'sub', 'glide'].map((k) => knob(`v${i}.${k}`))))),
     card('Filters', 'yellow', null, h('div.sy-knobs', knob('f1.drive', { label: 'Drive L' }), knob('f2.drive', { label: 'Drive R' }), knob('width'), knob('dirt')), h('div.row', pick('f1.mode', { label: 'Left filter type' }), pick('f2.mode', { label: 'Right filter type' }))),
     card('Sequencer', 'pink', [flip('seq.on'), pick('seq.dir')], h('div.sy-knobs', knob('seq.gate'), knob('seq.len'), ...[6, 7, 8].map((i) => knob(`s${i}.step`))))) : null;
 
@@ -572,7 +587,7 @@ export default async function synth(view, ctx) {
     drumCard(), tide.mini, h('div.pd.pd-file', { dataset: { c: 'pink' } }, player.card), tide.cards, steel.cards, nix.cards,
     easy(card('Sounds', 'orange', null, tiles)),
     easy(h('section.card.sy-card', { dataset: { c: 'pink' } }, h('div.card-h', h('div.t', 'Shape it')), h('div.sy-shape', h('div.sy-macros', MACROS.map(big)), buildEl))),
-    h('div.sy-play.both', h('section.card.sy-card.sy-chordcard', { dataset: { c: 'violet' } }, h('div.card-h', h('div.t', 'Chords'), h('div.tools', chordSay, chordSel)), h('div.sy-chordrow', chordEl, chordVol)), card('Keys', 'orange', [snapBtn, snapSel, arpSel, arpRate, layoutSeg, latchBtn, adv(flip('keys.duo')), adv(rootSel), adv(scaleSel), h('button.btn.sm', { type: 'button', title: 'Octave down (Z)', 'aria-label': 'Octave down', onclick: () => shift(-1) }, '−'), octL, h('button.btn.sm', { type: 'button', title: 'Octave up (X)', 'aria-label': 'Octave up', onclick: () => shift(1) }, '+')], keysEl, easy(h('div.micro.faint.sy-hint', hintEl, ' Slide down a key for more expression. B is Build, Z and X go lower and higher. C V N M , . are the drums.')), adv(h('div.micro.faint.sy-hint', hintAdv, ' Slide down a key for more Key touch. ', h('span.on-all', '1–6 are the light pads'), h('span.on-panel', '1–8 play the voices on the panel'), ', Z and X change octave, C V N M , . are the drums.'))),
+    h('div.sy-play.both', h('section.card.sy-card.sy-chordcard', { dataset: { c: 'violet' } }, h('div.card-h', h('div.t', 'Chords'), h('div.tools', chordSay, chordSel)), h('div.sy-chordrow', chordEl, chordVol)), card('Keys', 'orange', [snapBtn, snapSel, arpSel, arpRate, layoutSeg, latchBtn, adv(flip('keys.duo')), adv(rootSel), adv(scaleSel), h('button.btn.sm', { type: 'button', title: 'Octave down (Z)', 'aria-label': 'Octave down', onclick: () => shift(-1) }, '−'), octL, h('button.btn.sm', { type: 'button', title: 'Octave up (X)', 'aria-label': 'Octave up', onclick: () => shift(1) }, '+')], keysEl, easy(h('div.micro.faint.sy-hint', hintEl, ' Slide down a key for more expression. B is Build, Z and X go lower and higher. C V N M , . are the drums.')), adv(h('div.micro.faint.sy-hint', h('span.on-all', hintAdv, ' Slide down a key for more Key touch. 1–6 are the light pads, Z and X change octave, C V N M , . are the drums.'), h('span.on-panel', 'In this view your computer’s keys play the machine above; click these to play them. C V N M are the drums, B is Build.')))),
       pad1 ? card('Trackpad', 'lime', pad1.how, pad1.box) : ''),
     specCard,
     full(h('div.sy-g4', [1, 2, 3, 4].map(swarm))),

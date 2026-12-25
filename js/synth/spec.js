@@ -37,13 +37,14 @@ export const STACKS = [   // the five oscillators of a swarm drone, as multiples
   ['Harmonics', [1, 2, 3, 4, 5]],
   ['Bells', [1, 1.483, 2.09, 2.76, 0.5]],
   ['Cluster', [1, 1.0595, 1.1225, 1.1892, 0.9439]],
+  ['Low to high', [0.5, 0.5, 1, 2, 2]],
 ];
-export const CLASH_MODES = ['Ring', 'Gate', 'Pulse', 'Steps'];
+export const CLASH_MODES = ['Ring', 'Gate', 'Pulse', 'Steps', 'Plain square'];
 export const LFO_SHAPES = ['Sine', 'Triangle', 'Rise', 'Fall', 'Square', 'Random steps', 'Wander'];
 export const FILTER_MODES = ['Low-pass', 'Band-pass', 'High-pass'];
 export const VOICE_SRC = ['Keys', 'Sequencer', 'Both', 'Always on'];
 export const OCTAVES = [['LO', -96], ["64'", -36], ["32'", -24], ["16'", -12], ["8'", 0], ["4'", 12], ["2'", 24], ["1'", 36]];   // semitones
-export const VOICE_WAVES = ['Shape knob', 'Sine', 'Triangle', 'Saw', 'Pulse', 'Double saw', 'Folded'];
+export const VOICE_WAVES = ['Shape knob', 'Sine', 'Triangle', 'Saw', 'Pulse', 'Double saw', 'Folded', 'Saw to saw', 'Sine to triangle'];
 export const SEQ_DIR = ['Forward', 'There and back', 'Random'];
 
 // Effect cartridges: [name, [three knob labels], three starting values, what it does]
@@ -169,6 +170,14 @@ add('ext.route', 'Pan', 0, 1, 0.5, { fmt: 'ab' }); add('ext.level', 'Volume', 0,
 add('pre.route', 'Pan', 0, 1, 0.5, { fmt: 'ab' }); add('pre.level', 'Volume', 0, 1, 0.6); add('pre.gain', 'Gain', 0, 1, 0.35);
 add('ef.attack', 'Attack', 0.001, 1, 0.01, { log: 1, fmt: 's' }); add('ef.release', 'Release', 0.01, 4, 0.25, { log: 1, fmt: 's' });
 
+// Wired inside like the machine the panel is drawn after (engine.js, R). All of them change nothing where they start
+add('rig', 'Wired like the machine', 0, 1, 0, { toggle: 1 });
+for (let i = 1; i <= 2; i++) {
+  add(`v${i}.fine`, 'Tune', -6, 6, 0, { fmt: 'st' }); add(`v${i}.lin`, 'Straight CV', 0, 1, 0, { toggle: 1 });
+  add(`x${i}.on`, 'Effect on', 0, 1, 1, { toggle: 1 }); add(`l${i}.tri`, 'Triangle to square', 0, 1, 0, { toggle: 1 }); add(`l${i}.sq`, 'Wave', 0, 1, 0);
+}
+add('dist', 'Distortion', 0, 1, 1);
+
 export const PARAMS = P;
 export const INDEX = Object.fromEntries(P.map((p, i) => [p.id, i]));
 export const DEFAULTS = Object.fromEntries(P.map((p) => [p.id, p.def]));
@@ -204,6 +213,7 @@ export const OUTS = [
   ['jx', 'Stick X', 'The joystick, side to side'], ['jy', 'Stick Y', 'The joystick, up and down'], ['follow', 'Loudness', 'Follows how loud the whole instrument is, before the effects'],
   ...[1, 2, 3, 4, 5, 6].map((i) => [`ed${i}`, `${i > 4 ? 'Clash' : 'Drone'} ${i} envelope`, 'Rises and falls with it']), ['r5', 'Clash 5 rate'], ['r6', 'Clash 6 rate'], ['sh1', 'S&H 1', 'Steps to a new value on every clock'], ['sh2', 'S&H 2', 'Steps to a new value on every clock'],
   ['clk', 'Seq clock out'], ['trg', 'Key trigger', 'A short blip whenever a key starts'], ['kg1', 'Key gate 1', 'Up while a key holds voice 1'], ['kg2', 'Key gate 2', 'Up while a key holds voice 2'], ['kcv', 'Key pitch'], ['ef', 'Follower', 'How loud the preamp is'], ['efg', 'Follower gate', 'Up while the preamp hears something'],
+  ['o2', 'Voice 2 oscillator', 'Its raw tone, sounding all the time'],
 ];
 export const INS = [
   ['d1.pitch', 'Drone 1 pitch'], ['d2.pitch', 'Drone 2 pitch'], ['d3.pitch', 'Drone 3 pitch'], ['d4.pitch', 'Drone 4 pitch'],
@@ -217,6 +227,7 @@ export const INS = [
   ...[1, 2, 3, 4, 5, 6].map((i) => [`d${i}.gate`, `${i > 4 ? 'Clash' : 'Drone'} ${i} gate`, 'Sounds while this is up']), ['d5.fmi', 'Clash 5 FM'], ['d6.fmi', 'Clash 6 FM'], ['sh1.in', 'S&H 1 in'], ['sh1.clk', 'S&H 1 clock'], ['sh2.in', 'S&H 2 in'], ['sh2.clk', 'S&H 2 clock'],
   ['v1.volt', 'Voice 1 volt/octave', 'At full depth the sequencer plays it in tune'], ['v2.volt', 'Voice 2 volt/octave', 'At full depth the sequencer plays it in tune'], ['v1.shp', 'Voice 1 shape'], ['v2.shp', 'Voice 2 shape'], ['v2.sync', 'Voice 2 sync', 'Restarts its wave each time this rises'],
   ['f.cv', 'Both filters'], ['fx.x', 'Effects X'], ['fx.y', 'Effects Y'], ['fx.z', 'Effects Z'], ['seq.rst', 'Seq reset', 'Back to step 1'],
+  ['v1.sync', 'Voice 1 sync', 'Restarts its wave each time this rises'], ['kb.clk', 'Arpeggio clock', 'Each time this rises, the arpeggio takes a step'], ['kb.rst', 'Arpeggio reset', 'Back to its first note'],
 ];
 export const OUT_INDEX = Object.fromEntries(OUTS.map((o, i) => [o[0], i]));
 export const IN_INDEX = Object.fromEntries(INS.map((o, i) => [o[0], i]));
@@ -235,6 +246,10 @@ export function cleanPatch(raw) {
 
 // Everything at zero: every knob all the way down (the ones with a middle stand there), switches off, no cables. Silent, for learning from the start.
 // Left as they are: volume, key and scale, and what only makes sense somewhere else than at the bottom
-const STAY = /^(volume|scale|root|blend|width|keys\.duo|seq\.(len|gate|dir)|s\d\.on|d[1-4]\.(pitch|mask|mods|shape)|d[56]\.(ratio|tone|mode)|v\d\.(oct|src|pw|shape)|[dv]\d\.route|(ext|pre)\.route|x\d\.mix|f\d\.drive)$/;
+const STAY = /^(volume|scale|root|blend|width|keys\.duo|seq\.(len|gate|dir)|[sx]\d\.on|d[1-4]\.(pitch|mask)|d[56]\.(ratio|tone)|v\d\.(oct|pw|shape)|[dv]\d\.route|(ext|pre)\.route|f\d\.drive)$/;
 export const EMPTY = { p: Object.fromEntries(P.filter((p) => !STAY.test(p.id)).map((p) => [p.id, p.min < 0 && p.fmt !== 'note' ? 0 : p.min])), cables: [] };
 for (const id of ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'v1', 'v2']) EMPTY.p[`${id}.route`] = 0.5;
+Object.assign(EMPTY.p, { 'x1.type': 4, 'x2.type': 1, 'x1.a': 0.5, 'x1.b': 0.5, 'x1.c': 0.5, 'x2.a': 0.5, 'x2.b': 0.5, 'x2.c': 0.5, blend: 0, 'seq.len': 5, rig: 1, 'keys.duo': 0, 'l1.tri': 1, 'l2.tri': 1, 'v1.wave': 1, 'v2.wave': 1, 'x1.mix': 0.5, 'x2.mix': 0.5, 'd5.mode': 4, 'd6.mode': 4, 'd5.tone': 0.85, 'd6.tone': 0.85 });
+for (let i = 1; i <= 4; i++) Object.assign(EMPTY.p, { [`d${i}.shape`]: 0.5, [`d${i}.stack`]: STACKS.length - 1, [`d${i}.bend`]: 12 });
+// Any other sound, wired the machine's way: it keeps sounding as it did
+export function rigged(q) { const s = cleanPatch(q); if (s.p.rig) return s; s.p.rig = 1; if (!s.cables.some((c) => c[1] === 'v2.pitch')) s.p['v2.fma'] = 0; return s; }

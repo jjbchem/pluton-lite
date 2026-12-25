@@ -2,7 +2,7 @@
 // Sound in ../synth/modular.js. synth.js owns the audio, the keys and the switches; this page draws the boxes and sends settings.
 import { h, icon, clear, api, toast, modal, input, confirmBox } from '../ui.js';
 import { BOXES, KNOBS, OUTS, INS, SOUNDS, MAXWIRES, STEPS, cleanMod, soundOf, bare } from '../synth/modular.js';
-import { resetBtn, resetIn } from './synth_kit.js';
+import { resetBtn, resetIn, grab } from './synth_kit.js';
 
 const KIND = { kp: 'note', sp: 'note', kg: 'gate', sg: 'gate', e1: 'move', e2: 'move', lf: 'move' }, kind = (o) => KIND[o] || 'sound';   // what travels through a cable, which sets its colour
 const LEGEND = [['sound', 'Sound'], ['note', 'Which note'], ['gate', 'Note on or off'], ['move', 'Movement']], NONE = 'Nothing plugged in';
@@ -39,9 +39,10 @@ export function modPage({ cfg, keepCfg, send, power, dial, settings, wake, songB
   const stepEls = Array.from({ length: STEPS }, (_, i) => { const on = `s${i + 1}.on`, d = KNOBS[on], b = h('button.sy-osc', { type: 'button', 'aria-label': `${d.label} on or off`, onclick: () => set(on, 1 - O.p[on]) }); b.help = { ...helpOf(d), v: () => (O.p[on] ? 'Plays' : 'Rest') }; b.dataset.rs = ''; b.reset = () => set(on, O.home.p[on]); b.moved = () => moved(on); bind(on, () => { b.classList.toggle('on', !!O.p[on]); b.setAttribute('aria-pressed', String(!!O.p[on])); }); const el = h('div.sy-step', knob(`s${i + 1}.step`), b); bind('sq.len', () => el.classList.toggle('off', i >= O.p['sq.len'])); return el; });
 
   // ---- sockets and cables. Drag from any socket to another, or click one and then the other. Dragging a plug that's in takes it out
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'nx-wires'); svg.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'nx-wires');
   const all = () => [...Object.values(jacks.o), ...Object.values(jacks.i)], other = (s) => (s === 'o' ? 'i' : 'o');
-  const aim = (j) => { sel = j; for (const x of all()) { x.classList.toggle('sel', x === j); x.classList.toggle('may', !!j && x.side !== j.side); } };
+  let cut = null; const isCut = (w) => cut && w[0] === cut[0] && w[1] === cut[1], pickWire = (w) => { if (!w && !cut) return; cut = w; drawWires(); }, cutWire = () => { if (!cut) return false; const c = cut; cut = null; pull((w) => w[0] === c[0] && w[1] === c[1]); return true; };   // cut = the cable you clicked
+  const aim = (j) => { sel = j; if (j) pickWire(null); rack.classList.toggle('aim', !!j); for (const x of all()) { x.classList.toggle('sel', x === j); x.classList.toggle('may', !!j && x.side !== j.side && !has(j.side === 'o' ? [j.sid, x.sid] : [x.sid, j.sid])); } };
   const join = (a, b) => { if (a.side !== b.side) plug(a.side === 'o' ? a.sid : b.sid, a.side === 'o' ? b.sid : a.sid); };
   function near(x, y, side) { let best = null, d = 38; for (const id in jacks[side]) { const r = jacks[side][id].firstChild.getBoundingClientRect(), z = Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y); if (z < d) { d = z; best = jacks[side][id]; } } return best; }
   function jack(side, [id, label, tip]) {
@@ -60,8 +61,8 @@ export function modPage({ cfg, keepCfg, send, power, dial, settings, wake, songB
   function drawWires() {
     for (const s of ['o', 'i']) for (const id in jacks[s]) { const w = O.wires.find((x) => x[s === 'o' ? 0 : 1] === id); jacks[s][id].classList.toggle('used', !!w); if (s === 'i') { if (w) jacks.i[id].dataset.kind = kind(w[0]); else delete jacks.i[id].dataset.kind; } }
     if (!open) return; const b = rack.getBoundingClientRect(); if (!b.width) return; svg.replaceChildren(); svg.setAttribute('viewBox', `0 0 ${b.width} ${b.height}`); const mid = (el) => { const r = el.firstChild.getBoundingClientRect(); return [r.left + r.width / 2 - b.left, r.top + r.height / 2 - b.top]; };
-    const line = (p, q, k, cls = '') => { const sag = 22 + Math.hypot(p[0] - q[0], p[1] - q[1]) * 0.14, side = Math.abs(p[0] - q[0]) < Math.abs(p[1] - q[1]) * 0.35 ? Math.min(90, Math.abs(p[1] - q[1]) * 0.25) * (p[0] + q[0] > b.width ? -1 : 1) : 0, d = `M${p[0]} ${p[1]}C${p[0] + side} ${p[1] + sag} ${q[0] + side} ${q[1] + sag} ${q[0]} ${q[1]}`, g = node('g', { class: `nx-w ${cls}`, 'data-kind': k }); g.append(node('path', { d, class: 'under' }), node('path', { d }), node('circle', { cx: p[0], cy: p[1], r: 6 }), node('circle', { cx: q[0], cy: q[1], r: 6 })); svg.append(g); };
-    for (const [a, c] of O.wires) line(mid(jacks.o[a]), mid(jacks.i[c]), kind(a), sel && (sel.sid === a && sel.side === 'o' || sel.sid === c && sel.side === 'i') ? 'lit' : ''); if (lesson >= 0 && !done) for (const w of LESSON[lesson].want || []) if (!has(w)) { line(mid(jacks.o[w[0]]), mid(jacks.i[w[1]]), kind(w[0]), 'hint'); break; }
+    const line = (p, q, k, cls = '', w = null) => { const sag = 22 + Math.hypot(p[0] - q[0], p[1] - q[1]) * 0.14, side = Math.abs(p[0] - q[0]) < Math.abs(p[1] - q[1]) * 0.35 ? Math.min(90, Math.abs(p[1] - q[1]) * 0.25) * (p[0] + q[0] > b.width ? -1 : 1) : 0, curve = [p, [p[0] + side, p[1] + sag], [q[0] + side, q[1] + sag], q], d = `M${p}C${curve.slice(1).join(' ')}`, g = node('g', { class: `nx-w ${cls}`, 'data-kind': k }); g.append(node('path', { d, class: 'under' }), node('path', { d }), node('circle', { cx: p[0], cy: p[1], r: 6 }), node('circle', { cx: q[0], cy: q[1], r: 6 })); svg.append(g); if (w) grab({ curve, on: isCut(w), name: `${OUTS[w[0]].box} into ${INS[w[1]].box}`, pick: () => pickWire(isCut(w) ? null : w), cut: cutWire, make: node, add: (n) => tops.push(n) }); }, tops = [];
+    for (const w of O.wires) { const [a, c] = w; line(mid(jacks.o[a]), mid(jacks.i[c]), kind(a), isCut(w) ? 'cut' : sel && (sel.sid === a && sel.side === 'o' || sel.sid === c && sel.side === 'i') ? 'lit' : '', w); } svg.append(...tops); if (lesson >= 0 && !done) for (const w of LESSON[lesson].want || []) if (!has(w)) { line(mid(jacks.o[w[0]]), mid(jacks.i[w[1]]), kind(w[0]), 'hint'); break; }
     if (ghost) line(mid(ghost[0]), [ghost[1] - b.left, ghost[2] - b.top], ghost[0].side === 'o' ? kind(ghost[0].sid) : 'sound');
   }
 
@@ -93,11 +94,11 @@ export function modPage({ cfg, keepCfg, send, power, dial, settings, wake, songB
   const knobAt = {}; for (const id of ['o1.wave', 'fl.cut', 'e2.s', 'e2.a']) knobAt[id] = [...rack.querySelectorAll('[data-rs]')].find((e) => (e.getAttribute('aria-label') === KNOBS[id].label) && e.closest('.nx-box').dataset.box === id.split('.')[0]);
 
   const cards = h('div.nx', h('section.card.sy-card.nx-card', { dataset: { c: 'orange', noreset: '1' } }, h('div.card-h', h('div.t', 'Modular'), h('div.tools', learnBtn, undoBtn, saveBtn, delBtn, h('button.btn.sm', { type: 'button', title: 'Takes every cable out. The knobs stay', onclick: () => pull(() => true) }, 'Unplug all'), resetBtn('Reset modular', 'Puts every knob and cable back to how this sound started. Undo brings yours back', () => { remember(); const q = copy(O.home); O.p = q.p; O.wires = q.wires; everything(); check(); }))),
-    tiles, teach, h('div.nx-key', h('span.small.muted', 'Drag from socket to socket to join them, or press one and then the other. Drag a plug out to unplug it.'), LEGEND.map(([k, l]) => h('span.nx-leg', { dataset: { kind: k } }, h('i'), l)), songBtn), rack));
-  drawTiles(); drawWires(); new ResizeObserver(drawWires).observe(rack);
+    tiles, teach, h('div.nx-key', h('span.small.muted', 'Drag from socket to socket to join them, or press one and then the other. Click a cable and press Delete to take it out.'), LEGEND.map(([k, l]) => h('span.nx-leg', { dataset: { kind: k } }, h('i'), l)), songBtn), rack));
+  rack.addEventListener('pointerdown', () => pickWire(null)); drawTiles(); drawWires(); new ResizeObserver(drawWires).observe(rack);
   const glow = (k, v) => { v = Math.round(Math.min(1, Math.max(0, v)) * 12) / 12; if (lamps[k].v !== v) { lamps[k].v = v; lamps[k].style.setProperty('--v', v); } }; let at = -1;
   const paintStep = (i) => { if (i === at) return; at = i; stepEls.forEach((e, j) => e.classList.toggle('now', j === i)); };
-  return { cards, init: () => ({ set: O.p, wires: O.wires }), show(on) { open = on; if (on) requestAnimationFrame(drawWires); else aim(null); },
+  return { cards, init: () => ({ set: O.p, wires: O.wires }), show(on) { open = on; if (on) requestAnimationFrame(drawWires); else { aim(null); pickWire(null); } }, cutWire, letGo: () => { aim(null); pickWire(null); },
     key(id, note) { send({ nx: { key: [id, note] } }); if (!keyed) { keyed = true; check(); } }, up(id) { send({ nx: { up: id } }); }, hears: () => O.wires.some((w) => w[1] === 'ot') && O.wires.some((w) => w[0] === 'kp' || w[0] === 'kg'),
     meter(m) { if (!m.nx || !open) return; glow('ky', m.nx.key); glow('e1', m.nx.e[0]); glow('e2', m.nx.e[1]); glow('lf', (m.nx.lf + 1) / 2); glow('ot', Math.sqrt(m.nx.l)); paintStep(m.nx.step); }, off() { for (const k in lamps) glow(k, 0); paintStep(-1); } };
 }

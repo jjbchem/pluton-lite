@@ -30,6 +30,18 @@ export function addSectionResets(root, before) {   // one button on every sectio
   }
 }
 
+// ---- cables. The part of a drawn cable you can click: the curve without its ends, so the sockets and plugs keep theirs
+export function reach([x0, y0], [x1, y1], [x2, y2], [x3, y3], gap) {
+  const out = []; for (let i = 0; i <= 40; i++) { const t = i / 40, u = 1 - t, x = u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3, y = u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3; if (Math.hypot(x - x0, y - y0) > gap && Math.hypot(x - x3, y - y3) > gap) out.push(`${out.length ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`); }
+  return out.length > 1 ? out.join('') : '';
+}
+// Makes one drawn cable something you can pick, with a cross to take it out. add = puts a node in the drawing, make = creates one there
+export function grab({ curve, gap = 24, on, name, pick, cut, make, add, r = 11 }) {
+  const d = reach(...curve, gap), halt = (e) => { e.preventDefault(); e.stopPropagation(); }; if (d) { const g = make('path', { d, class: 'wire-grab' }); g.addEventListener('pointerdown', (e) => { if (!e.button) { halt(e); const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); pick(); } }); g.help = { t: 'Cable', d: `${name}. Click it, then press Delete to take it out.` }; add(g); }
+  if (!on) return; const [a, b, c, e1] = curve, x = (a[0] + 3 * b[0] + 3 * c[0] + e1[0]) / 8, y = (a[1] + 3 * b[1] + 3 * c[1] + e1[1]) / 8, w = r * 0.36, x1 = make('g', { class: 'wire-x', transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})`, role: 'button', 'aria-label': `Take out ${name}` });
+  x1.append(make('circle', { r }), make('path', { d: `M${-w} ${-w}L${w} ${w}M${w} ${-w}L${-w} ${w}` })); x1.addEventListener('pointerdown', (e) => { halt(e); cut(); }); x1.help = { t: 'Take this cable out', d: 'Delete on your keyboard does the same.' }; add(x1);
+}
+
 // ---- the popup. el.help = { t: name, d: what it does, v: () => its value now }; anything with a title gets one too
 export function popups(root, { on }) {
   const name = h('b'), val = h('span.mono'), text = h('p'), box = h('div.sy-pop', { role: 'tooltip', hidden: true }, h('div', name, val), text); document.body.append(box); let at = null, timer = 0, held = false, late = 0, live = 0;

@@ -385,7 +385,6 @@ input[type=color] { width: 40px; height: 30px; padding: 2px; border-radius: 6px;
 .sy-jack:hover { color: var(--ink); }
 .sy-jack.used i, .sy-jack.sel i { border-color: var(--c); }
 .sy-jack.sel { color: var(--ink); background: color-mix(in srgb, var(--c) 18%, transparent); }
-.sy-bay.aim > div:nth-child(2) .sy-jack i { box-shadow: 0 0 9px color-mix(in srgb, var(--accent) 70%, transparent); }
 .sy-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; fill: none; stroke-linecap: round; opacity: .82; }
 .sy-wires path { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .8)); }
 .sy-cables { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -675,8 +674,22 @@ input[type=color] { width: 40px; height: 30px; padding: 2px; border-radius: 6px;
 .gr-side { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); align-items: start; }
 .gr-side > .lbl-x, .mc-side > .lbl-x { grid-column: 1 / -1; }
 .so .hit, .mc .hit { fill: transparent; stroke: none; }
+.wire-grab { fill: none; stroke: transparent; stroke-width: 13; pointer-events: stroke; cursor: pointer; }
+.wire-grab:hover { stroke: rgba(255, 255, 255, .4); }
+.wire-x { pointer-events: all; cursor: pointer; }
+.wire-x circle { fill: #e0202c; stroke: #fff; stroke-width: 2; }
+.wire-x path { fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; }
 .plug { fill: #0a0a0a; }
 .in > .plug { fill: #38a800; }
+.sy-bay.aim .sy-jack:not(.may):not(.sel) { opacity: .3; }
+.sy .sy-jack.may i { box-shadow: 0 0 0 3px #22d46c, 0 0 14px 3px #22d46c; animation: syaim .6s ease-in-out infinite alternate; }
+.sy .sy-jack.may { color: var(--ink); }
+.sy .sy-jack.here i { box-shadow: 0 0 0 5px #ffb302, 0 0 18px 6px #ffb302; animation: none; transform: scale(1.2); }
+.sy .nx-rack.aim .nx-jack:not(.may):not(.sel) { opacity: .4; }
+.nx-w.cut path:not(.under) { opacity: 1; stroke-width: 8; }
+.nx-w.cut path.under { stroke: #fff; stroke-width: 13; opacity: 1; }
+@keyframes syaim { to { box-shadow: 0 0 0 5px #22d46c, 0 0 20px 6px #22d46c; } }
+@media (prefers-reduced-motion: reduce) { .sy .sy-jack.may i { animation: none; } }
 .mc { display: block; width: 100%; min-width: 760px; height: auto; -webkit-user-select: none; user-select: none; filter: drop-shadow(0 16px 22px rgba(0, 0, 0, .45)); }
 .sy .pd.mc-on { background: none; border: 0; box-shadow: none; padding: 6px 0 0; }
 .mc-side { display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 14px; background: linear-gradient(172deg, #e5e2df, #cfccc8); }
@@ -723,8 +736,7 @@ input[type=color] { width: 40px; height: 30px; padding: 2px; border-radius: 6px;
 .nx-jack { min-width: 48px; min-height: 48px; position: relative; }
 .nx-jack.out { background: var(--print); color: #17181b; }
 .sy .nx-jack.used i { box-shadow: 0 0 0 2px var(--w, var(--c)); }
-.sy .nx-jack.sel i, .sy .nx-jack.here i { box-shadow: 0 0 0 4px #fff, 0 0 14px 4px #fff; }
-.nx-jack.may i { box-shadow: 0 0 0 2px rgba(255, 255, 255, .75); }
+.sy .nx-jack.sel i { box-shadow: 0 0 0 4px #fff, 0 0 14px 4px #fff; }
 .nx-look { outline: 2px solid #b6ff3b; outline-offset: 3px; border-radius: 8px; animation: sylook 1.4s ease-in-out infinite alternate; }
 .nx-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; overflow: visible; }
 .nx-w path { fill: none; stroke: var(--w); stroke-width: 5; stroke-linecap: round; opacity: .76; }

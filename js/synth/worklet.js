@@ -28,9 +28,11 @@ class Charon extends AudioWorkletProcessor {
       if (d.chordset) this.ch.set(d.chordset);
       if ('chord' in d && !this.song) { const c = d.chord; this.snap.act('chord', () => { if (this.song) return; this.ch.root = this.e.want[INDEX.root]; this.ch.play(c); if (c) this.e.chords = this.ch; }); }   // a Song has its own
       if (d.arp) { this.arp.set(d.arp); this.arp2.set(d.arp); }
-      if (d.on) { if (this.arp.mode) this.arp.press(...d.on); else this.snap.on(...d.on); }
+      if (d.on) { if (this.arp.live && !d.on[3]) this.arp.press(...d.on); else this.snap.on(...d.on); }
       if ('off' in d) { if (this.arp.held.has(d.off)) this.arp.lift(d.off); this.snap.off(d.off); }
       if (d.gate) e.gate(d.gate[0], d.gate[1]);
+      if ('tc' in d) { e.tc = d.tc; if (!d.tc) e.vibA = 0; }
+      if (d.knock) e.knock(d.knock[0], d.knock[1]);
       if ('vib' in d) e.vibT = d.vib;
       if ('fxReset' in d && e.slot[d.fxReset]) e.slot[d.fxReset].reset = true;
       if (d.free && this.song) for (const k of d.free) this.song.mine.delete(k);   // Reset gives a knob back to the song
@@ -59,12 +61,12 @@ class Charon extends AudioWorkletProcessor {
       if (d.rec === false && this.rec) { this.flush(); this.rec = null; this.port.postMessage({ recEnd: true }); }
       if (d.stop) this.dead = true;
     };
-    if (opts.processorOptions) { const { p, cables, song, drums, pedal, metro, snap, chordset, pan, arp, nx, play } = opts.processorOptions; for (const k in p) this.e.set(k, p[k], true); this.e.patch(cables); this.e.n = 0; if (song) this.song = new Song(this.e, { ...song, fresh: true }); if (drums) { this.drummer(); this.dr.set(drums); } if (pedal) { this.tide(); this.e.pedal.set(pedal); } if (pan) { this.steel(); this.e.pan.set(pan); this.am.set(pan); this.e.pan.back = this.e.pan.backT = this.song || !pan.alone ? 1 : 0; } if (metro) this.metro.set(metro); if (snap) this.snap.set(snap); if (arp) this.arp.set(arp); if (chordset) this.ch.set(chordset); if (nx) { if (snap) this.snap2.set(snap); if (arp) this.arp2.set(arp); this.modular(nx); } if (play) this.play(play, true); }
+    if (opts.processorOptions) { const { p, cables, tc, song, drums, pedal, metro, snap, chordset, pan, arp, nx, play } = opts.processorOptions; for (const k in p) this.e.set(k, p[k], true); this.e.patch(cables); this.e.n = 0; if (tc) this.e.tc = tc; if (song) this.song = new Song(this.e, { ...song, fresh: true }); if (drums) { this.drummer(); this.dr.set(drums); } if (pedal) { this.tide(); this.e.pedal.set(pedal); } if (pan) { this.steel(); this.e.pan.set(pan); this.am.set(pan); this.e.pan.back = this.e.pan.backT = this.song || !pan.alone ? 1 : 0; } if (metro) this.metro.set(metro); if (snap) this.snap.set(snap); if (arp) this.arp.set(arp); if (chordset) this.ch.set(chordset); if (nx) { if (snap) this.snap2.set(snap); if (arp) this.arp2.set(arp); this.modular(nx); } if (play) this.play(play, true); }
   }
   nix() { if (!this.e.mod) this.e.mod = new Mod(sampleRate); }
   modular(q) {   // set = knobs, wires = cables, key = [id, note] down, up = id
     this.nix(); const m = this.e.mod; if (q.set) m.set(q.set); if (q.wires) m.patch(q.wires);
-    if (q.key) { if (this.arp2.mode) this.arp2.press(...q.key); else this.snap2.on(...q.key); } if ('up' in q) { if (this.arp2.held.has(q.up)) this.arp2.lift(q.up); this.snap2.off(q.up); }
+    if (q.key) { if (this.arp2.live) this.arp2.press(...q.key); else this.snap2.on(...q.key); } if ('up' in q) { if (this.arp2.held.has(q.up)) this.arp2.lift(q.up); this.snap2.off(q.up); }
   }
   play(o, now) { Object.assign(this.onn, o); if (o.mod) this.nix(); if (this.e.mod) { this.e.mod.on = this.onn.mod ? 1 : 0; if (!this.onn.mod) { this.snap2.clear(); this.arp2.clear(); this.e.mod.calm(); } } this.e.panT = this.onn.pan ? 1 : 0; if (now) { this.e.own = this.onn.drone || this.song ? 1 : 0; this.e.panG = this.e.panT; } }   // which synths are switched on
   tide() { if (!this.e.pedal) this.e.pedal = new Chain(sampleRate); }
@@ -93,7 +95,7 @@ class Charon extends AudioWorkletProcessor {
     for (let i = 0; i < n; i += 2) { this.scope[this.si] = (L[i] + R[i]) * 0.5; this.si = (this.si + 1) & 511; }
     this.metro.add(L, R, this.e.vol);
     this.t += n;
-    if (this.t >= sampleRate / 30) { this.t = 0; const m = this.e.read(); if (this.dr) { m.hits = this.dr.kit.hits; m.spot = this.over ? -1 : this.dr.spot; this.dr.kit.hits = 0; } if (this.e.pedal) m.ped = this.e.pedal.read(); if (this.e.mod) m.nx = this.e.mod.read(); if (this.e.pan) { m.pan = this.am.read(); m.pan.glow = this.e.pan.read(); } m.scope = this.scope.slice(); m.si = this.si; if (this.song && ++this.beat % 3 === 0) m.song = this.song.read(); this.port.postMessage({ m }); }
+    if (this.t >= sampleRate / 30) { this.t = 0; const m = this.e.read(); if (this.dr) { m.hits = this.dr.kit.hits; m.spot = this.over ? -1 : this.dr.spot; this.dr.kit.hits = 0; } if (this.e.pedal) m.ped = this.e.pedal.read(); if (this.e.mod) m.nx = this.e.mod.read(); if (this.e.pan) { m.pan = this.am.read(); m.pan.glow = this.e.pan.read(); } m.at = this.arp.at; m.scope = this.scope.slice(); m.si = this.si; if (this.song && ++this.beat % 3 === 0) m.song = this.song.read(); this.port.postMessage({ m }); }
     return true;
   }
 }

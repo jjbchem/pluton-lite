@@ -148,6 +148,7 @@ export class Song {
   setUp() {   // while silent: every switch and menu to a known place
     this.e.band = this.st ? new Band(this.sr, this.seed) : null; if (this.st) { this.trim = 0; this.arr = new Arranger(this, this.style); const s = this.arr.st; this.e.band.echo((s.echo || 0.75) * this.beat, s.fb || 0.4); }
     const n = (o) => { for (const k in o) this.now(k, o[k]); };
+    n({ rig: 0, dist: 1 }); for (const i of [1, 2]) n({ [`x${i}.on`]: 1, [`l${i}.tri`]: 0, [`v${i}.fine`]: 0, [`v${i}.lin`]: 0 });   // composed for the plain wiring, whatever was on the panel before
     for (let i = 1; i <= 4; i++) { n({ [`d${i}.level`]: 0, [`d${i}.hold`]: 1, [`d${i}.bend`]: 0, [`d${i}.fade`]: 0.5, [`d${i}.tangle`]: 0, [`d${i}.mask`]: 31 }); for (let k = 1; k <= 5; k++) this.now(`d${i}.t${k}`, 0); }
     for (const i of [5, 6]) n({ [`d${i}.level`]: 0, [`d${i}.hold`]: 1, [`d${i}.bend`]: 0 });
     n({ 'd1.route': 0.35, 'd2.route': 0.65, 'd3.route': 0.12, 'd4.route': 0.88, 'd5.route': 0.3, 'd6.route': 0.7, 'v1.route': 0.45, 'v2.route': 0.6, 'v1.src': 0, 'v2.src': 0, 'v1.tune': 0, 'v2.tune': 0, 'v1.level': 0, 'v2.level': 0, 'keys.duo': 1, 'seq.on': 0, 'f1.mode': 0, 'f2.mode': 0, dirt: 0, width: 0.85, 'l1.shape': 0, 'l2.shape': 0, 'joy.x': 0, 'joy.y': 0, scale: this.mode, root: this.root });
