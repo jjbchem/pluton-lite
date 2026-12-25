@@ -280,7 +280,7 @@ export class Engine {
       const s = this.slot[i], type = p[INDEX[s.id + '.type']];
       if ((type !== s.type || s.reset) && s.g < 0.002) { s.type = type; s.reset = false; s.fx = makeFx(type, sr); }
       const mod = (n) => { const j = I[`${s.id}.${n}`], b = I[BOTH[n]]; return clamp(p[INDEX[`${s.id}.${n}`]] + (j !== undefined && patched[j] ? m[j] : 0) + (b !== undefined && patched[b] ? m[b] : 0), 0, 1); }, bl = p[INDEX.blend];
-      s.fx.knobs(mod('a'), mod('b'), mod('c'));
+      s.fx.calm = R; s.fx.knobs(mod('a'), mod('b'), mod('c'));
       let mix = s.type && p[INDEX[`${s.id}.on`]] ? mod('mix') : 0; if (mix && bl !== 0.5) mix = bl < 0.5 ? mix * bl * 2 : mix + (1 - mix) * (bl * 2 - 1);
       s.dryT = Math.min(1, 2 - 2 * mix); s.wetT = Math.min(1, 2 * mix); s.gT = type === s.type && !s.reset ? 1 : 0;
       if (first) { s.dry = s.dryT; s.wet = s.wetT; }

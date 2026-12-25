@@ -3,7 +3,7 @@
 import * as data from './data.js';
 import * as sky from './sky.js';
 
-export const VERSION = '1.5.3';
+export const VERSION = '1.5.4';
 const { store } = data;
 const view = document.getElementById('view'), head = document.getElementById('head'), nav = document.getElementById('nav');
 const state = { place: store.get('place'), units: store.get('units', 'f'), tz: store.get('tz', Intl.DateTimeFormat().resolvedOptions().timeZone) };

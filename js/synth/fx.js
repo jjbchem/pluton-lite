@@ -17,6 +17,15 @@ class Line {   // a delay line read with interpolation
   }
 }
 
+class Head {   // where an echo is read from while its time changes. Small moves bend a little like tape; big ones cross over to the new place, so the old sound isn't raced through (`calm`, the drawn machine)
+  constructor(sr) { this.sr = sr; this.t = this.u = this.m = 0; }
+  step(want, k) {
+    if (this.m) { this.m += 1 / (0.09 * this.sr); if (this.m >= 1) { this.t = this.u; this.m = 0; } return; }
+    const e = want - this.t; if (Math.abs(e) > 0.06 * this.t + 0.002 * this.sr) { this.u = want; this.m = 1e-9; } else this.t += Math.max(-0.06, Math.min(0.06, e * k));
+  }
+  read(line, more) { const a = line.at(Math.max(1, this.t + more)); if (!this.m) return a; const g = this.m * this.m * (3 - 2 * this.m); return a + (line.at(Math.max(1, this.u + more)) - a) * g; }
+}
+
 class Shifter {   // two overlapping taps sliding through a delay line
   constructor(sr, ratio) { this.n = Math.round(sr * 0.06); this.d = new Line(this.n + 2); this.step = (1 - ratio) / this.n; this.t = 0; }
   run(x) {
@@ -46,6 +55,7 @@ class Reverb {   // eight lines mixed through a Householder matrix; kind: plain,
       if (this.first) this.len[i] = this.want[i];
       this.g[i] = this.frozen ? 1 : Math.pow(10, -3 * this.want[i] / (rt * this.sr));
     }
+    this.slew = this.calm ? 0.05 : 0.4; this.even = this.calm && size > 0.5 && this.kind !== 'freeze' ? Math.pow((this.kind === 'down' ? 11.5 : 5.375) / rt, 0.4) : 1;   // calm: a growing room doesn't bend the notes or get louder
     this.first = false;
     this.damp = this.frozen ? 1 : lpCoef(500 * Math.pow(34, tone), this.sr);
     this.shift = this.sh ? c : 0;
@@ -53,7 +63,7 @@ class Reverb {   // eight lines mixed through a Householder matrix; kind: plain,
   }
   run(l, r) {
     const { lines, y, lp, ap, len } = this;
-    this.inp += ((this.frozen ? 0 : 1) - this.inp) * 0.0004;
+    this.inp += ((this.frozen ? 0 : this.even) - this.inp) * 0.0004;
     this.ph += 0.37 / this.sr; if (this.ph >= 1) this.ph -= 1;
     let L = l * this.inp, R = r * this.inp;
     for (let k = 0; k < 8; k++) {   // blur the input first so single clicks don't come back as echoes
@@ -62,7 +72,7 @@ class Reverb {   // eight lines mixed through a Householder matrix; kind: plain,
     }
     let sum = 0;
     for (let i = 0; i < 8; i++) {
-      const e = this.want[i] - len[i]; len[i] = Math.abs(e) < 0.01 ? this.want[i] : len[i] + Math.max(-0.4, Math.min(0.4, e * 0.0002));
+      const e = this.want[i] - len[i]; len[i] = Math.abs(e) < 0.01 ? this.want[i] : len[i] + Math.max(-this.slew, Math.min(this.slew, e * 0.0002));
       let d = len[i];
       if (this.mod && i < 4) d += this.mod * (1 + Math.sin(TAU * (this.ph + i * 0.25)));
       const x = lines[i].at(d);
@@ -86,13 +96,13 @@ class Tape {
     this.fb = b * 1.08; this.wear = c; this.k = lpCoef(9000 * Math.pow(0.16, c), this.sr);
   }
   run(l, r) {
-    this.t += (this.want - this.t) * 0.00012;
+    const H = this.calm ? this.head ||= new Head(this.sr) : null; if (H) { if (!H.t) H.t = this.t; H.step(this.want, 0.00012); this.t = H.t; } else { this.head = null; this.t += (this.want - this.t) * 0.00012; }
     this.ph += 0.55 / this.sr; if (this.ph >= 1) this.ph -= 1;
     this.fl += ((rnd() - 0.5) * 60 - this.fl) * 0.0009;
     const w = this.wear * this.sr * 0.0022 * (1 + Math.sin(TAU * this.ph)) + this.wear * this.fl;
     const inp = [l, r], out = [0, 0];
     for (let c = 0; c < 2; c++) {
-      const x = this.d[c].at(Math.max(1, this.t + w + 30 + c * 90));
+      const x = H ? H.read(this.d[c], w + 30 + c * 90) : this.d[c].at(Math.max(1, this.t + w + 30 + c * 90));
       this.lp[c] += (x - this.lp[c]) * this.k; this.hp[c] += (this.lp[c] - this.hp[c]) * 0.004;
       out[c] = this.lp[c] - this.hp[c];
     }
@@ -105,8 +115,8 @@ class Orbit {
   constructor(sr) { this.sr = sr; this.a = new Line(sr * 1.6); this.b = new Line(sr * 1.6); this.x = this.y = 0; this.t = 0; this.l = this.r = 0; }
   knobs(a, b, c) { this.want = 0.04 * Math.pow(37, a) * this.sr; if (!this.t) this.t = this.want; this.fb = b * 0.97; this.k = lpCoef(600 * Math.pow(25, c), this.sr); }
   run(l, r) {
-    this.t += (this.want - this.t) * 0.0002;
-    const p = this.a.at(this.t), q = this.b.at(this.t);
+    const H = this.calm ? this.head ||= new Head(this.sr) : null; if (H) { if (!H.t) H.t = this.t; H.step(this.want, 0.0002); this.t = H.t; } else { this.head = null; this.t += (this.want - this.t) * 0.0002; }
+    const p = H ? H.read(this.a, 0) : this.a.at(this.t), q = H ? H.read(this.b, 0) : this.b.at(this.t);
     this.x += (p - this.x) * this.k; this.y += (q - this.y) * this.k;
     this.a.put(sat((l + r) * 0.6 + this.y * this.fb)); this.b.put(this.x);
     this.l = this.x; this.r = this.y;
