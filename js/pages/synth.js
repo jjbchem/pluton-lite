@@ -231,7 +231,7 @@ export default async function synth(view, ctx) {
     requestAnimationFrame(wires);
   }
 
-  // ---------------------------------------------------------- sound from outside, and the panel drawn after a real machine (synth_gear.js; not in Pluton Lite)
+  // ---------------------------------------------------------- sound from outside, and the panel (synth_gear.js: drawn after a real machine here, Pluton Lite has a design of its own)
   const plugged = { ext: null, mic: null }, unplugAll = () => { for (const k in plugged) unplug(k); };
   function unplug(k) { const q = plugged[k]; if (!q) return; plugged[k] = null; try { q.node.disconnect(); if (q.node.stop) q.node.stop(); } catch (e) { /* already gone */ } if (q.stream) q.stream.getTracks().forEach((t) => t.stop()); if (panel) panel.plugged(k, null); }
   async function plugIn(k) {   // ext = an audio file, over and over; mic = the microphone or whatever is plugged into the computer
@@ -572,12 +572,12 @@ export default async function synth(view, ctx) {
   const tpHow = {}, pad1 = canCatch() ? trackpad({ cfg, keepCfg, count: nTouch, noteAt, name: (i) => noteName(noteAt(i)).replace(/ .*/, ''), isRoot: (i) => i % SCALES[S.p.scale][1].length === 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches,
     play: (n, y, i) => { tpHow[i] = noteOn('tp' + i, n, y); did('key'); }, stop: (i) => noteOff('tp' + i, tpHow[i]), touch: (y) => send({ touch: y }), turn: (id, d) => { macro(id, Math.min(1, Math.max(-1, M[id] + d))); paintM(); if (!cfg.simple) paintAll(); } }) : null; if (pad1) ['scale', 'root'].forEach((k) => bind(k, () => pad1.redraw()));
   const arpSet = (o) => { Object.assign(cfg.arp, o); keepCfg(); upAll(); if (panel && cfg.panel) panel.tell(); else send({ arp: cfg.arp }); arpUI(); }, arpSel = h('select.sy-sel', { 'aria-label': 'Arpeggiator', title: 'Hold some keys and they play one after another, in time with the beat', onchange: () => { arpSet({ mode: +arpSel.value }); arpSel.blur(); } }, ARPS.map(([n, d], i) => h('option', { value: String(i), title: d }, i ? `Arpeggio: ${n.toLowerCase()}` : 'No arpeggio'))), arpRate = h('select.sy-sel', { 'aria-label': 'Arpeggio speed', title: 'How many notes in a beat', onchange: () => { arpSet({ rate: +arpRate.value }); arpRate.blur(); } }, [[0.5, '1 in 2 beats'], [1, '1 a beat'], [2, '2 a beat'], [4, '4 a beat'], [8, '8 a beat']].map(([v, l]) => h('option', { value: String(v) }, l))), arpUI = () => { arpSel.value = String(cfg.arp.mode); arpRate.value = String(cfg.arp.rate); arpRate.hidden = !cfg.arp.mode; if (panel) panel.touchUI(); };
-  const side = panel ? h('div.gr-side', h('div.lbl-x', 'Extras: not on the real machine'),
-    ...[[1, 1], [2, 2], [3, 4], [4, 5]].map(([i, n]) => card(`Drone ${n}`, DC[i - 1], null, h('div.sy-knobs', ['pitch', 'spread', 'shape', 'drift', 'tangle', 'bend'].map((k) => knob(`d${i}.${k}`))), pick(`d${i}.stack`))),
-    ...[[5, 3], [6, 6]].map(([i, n]) => card(`Drone ${n}`, DC[i - 1], null, h('div.sy-knobs', ['ratio', 'cross', 'tone', 'bend'].map((k) => knob(`d${i}.${k}`))), pick(`d${i}.mode`))),
-    ...[[1, 'A'], [2, 'B']].map(([i, n]) => card(`VCO ${n}`, i === 1 ? 'magenta' : 'blue', pick(`v${i}.src`), h('div.sy-knobs', ['shape', 'detune', 'sub', 'glide'].map((k) => knob(`v${i}.${k}`))))),
+  const mine1 = solarPanel && solarPanel.own, side = panel ? h('div.gr-side', h('div.lbl-x', mine1 ? 'Extras: not on the panel' : 'Extras: not on the real machine', ctx.host || mine1 ? null : h('a.sy-get', { href: '/colorlab#solar', title: 'The same panel as an instrument in Ableton Live, on the Mac' }, 'Get it as an Ableton plugin')),
+    ...(mine1 ? [[1, 1], [2, 2], [3, 3], [4, 4]] : [[1, 1], [2, 2], [3, 4], [4, 5]]).map(([i, n]) => card(`Drone ${n}`, DC[i - 1], null, h('div.sy-knobs', ['pitch', 'spread', 'shape', 'drift', 'tangle', 'bend'].map((k) => knob(`d${i}.${k}`))), pick(`d${i}.stack`))),
+    ...[[5, mine1 ? 5 : 3], [6, 6]].map(([i, n]) => card(`Drone ${n}`, DC[i - 1], null, h('div.sy-knobs', ['ratio', 'cross', 'tone', 'bend'].map((k) => knob(`d${i}.${k}`))), pick(`d${i}.mode`))),
+    ...[[1, 'A'], [2, 'B']].map(([i, n]) => card(mine1 ? `Voice ${i}` : `VCO ${n}`, i === 1 ? 'magenta' : 'blue', pick(`v${i}.src`), h('div.sy-knobs', ['shape', 'detune', 'sub', 'glide'].map((k) => knob(`v${i}.${k}`))))),
     card('Filters', 'yellow', null, h('div.sy-knobs', knob('f1.drive', { label: 'Drive L' }), knob('f2.drive', { label: 'Drive R' }), knob('width'), knob('dirt')), h('div.row', pick('f1.mode', { label: 'Left filter type' }), pick('f2.mode', { label: 'Right filter type' }))),
-    card('Sequencer', 'pink', [flip('seq.on'), pick('seq.dir')], h('div.sy-knobs', knob('seq.gate'), knob('seq.len'), ...[6, 7, 8].map((i) => knob(`s${i}.step`))))) : null;
+    mine1 ? null : card('Sequencer', 'pink', [flip('seq.on'), pick('seq.dir')], h('div.sy-knobs', knob('seq.gate'), knob('seq.len'), ...[6, 7, 8].map((i) => knob(`s${i}.step`))))) : null;
 
   // ---------------------------------------------------------- the panel
   const root = h('div.sy' + (cfg.simple ? '.simple' : '') + (cfg.panel ? '.panel' : ''));
@@ -601,6 +601,7 @@ export default async function synth(view, ctx) {
   bay.append(h('div', h('div.lbl-x', 'Outputs'), h('div.sy-jacks', OUTS.map((o) => jack('o', o)))), h('div', h('div.lbl-x', 'Inputs'), h('div.sy-jacks', INS.map((o) => jack('i', o)))), svg);
   ctl['seq.len'].forEach((c) => c(S.p['seq.len']));
   arpUI(); if (panel) panel.show(cfg.panel); const pop = popups(root, { on: () => cfg.tips !== false }); tab(ctx.path); ctx.onStay(tab); drawTiles(); drawName(); drawCables(); songUI(); idle(); spec.span(cfg.specSpan); fetchSaved(); if (!cfg.learned && cfg.simple && root.dataset.at === 'play') teach();
+  ctx.host?.({ power, load: (n) => { const f = FACTORY.find((x) => x.name === n); if (f) load(f, f.name); }, tempo: (v) => tempo.set(v), follow: (p) => { for (const id in p) if (id in S.p && S.p[id] !== p[id]) { S.p[id] = clean(par(id), p[id]); (ctl[id] || []).forEach((c) => c(S.p[id])); } keep(); } });   // inside the plugin (plugin/solar), the music program turns the knobs too
   metro.paint(); const unfollow = metro.follow(), ro = new ResizeObserver(wires); ro.observe(bay);
   ctx.onCleanup(() => { alive = false; if (panel) panel.end(); spec.end(); pop.end(); player.end(); if (pad1) pad1.end(); clearTimeout(keepT); store(); clearInterval(buildT); if (coach) coach.close(); document.removeEventListener('keydown', onDown); document.removeEventListener('keyup', onUp); document.removeEventListener('visibilitychange', wakeUp); window.removeEventListener('blur', onBlur); window.removeEventListener('resize', wires); ro.disconnect(); unfollow(); power(false); });
 }

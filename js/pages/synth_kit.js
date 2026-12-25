@@ -18,6 +18,9 @@ export function turnable(el, p, get, put, { home = () => p.def, drag = () => {},
   el.moved = () => Math.abs(toPos(p, get()) - toPos(p, home())) > 0.004; el.dataset.rs = ''; return el;
 }
 
+// On a drawing, touch-action alone doesn't stop a finger on a control from scrolling the page. what = the controls that keep the finger to themselves; taps still work
+export function keepTouch(el, what) { let mine = false; el.addEventListener('touchstart', (e) => { mine = !!e.target.closest?.(what); }, { passive: true }); el.addEventListener('touchmove', (e) => { if (mine && e.cancelable) e.preventDefault(); }, { passive: false }); }
+
 // ---- resets. Anything with data-rs has reset(); a section or an instrument resets whatever is inside it
 const ARROW = '↺';
 export const resetDot = (el, what) => h('span.sy-rs', { 'aria-hidden': 'true', dataset: { reset: '' }, title: `Put ${what || 'this knob'} back`, onclick: (e) => { e.stopPropagation(); e.preventDefault(); el.reset(); } }, ARROW);
