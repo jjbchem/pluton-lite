@@ -178,6 +178,7 @@ for (let i = 1; i <= 2; i++) {
   add(`x${i}.on`, 'Effect on', 0, 1, 1, { toggle: 1 }); add(`l${i}.tri`, 'Triangle to square', 0, 1, 0, { toggle: 1 }); add(`l${i}.sq`, 'Wave', 0, 1, 0);
 }
 add('dist', 'Distortion', 0, 1, 1);
+for (let i = 1; i <= 8; i++) add(`s${i}.dr`, `Step ${i} drones`, 0, 63, 0, { bits: 6, tip: 'Which drones this step of the sequencer holds down' });   // a chord on each drone, changing by themselves
 
 export const PARAMS = P;
 export const INDEX = Object.fromEntries(P.map((p, i) => [p.id, i]));

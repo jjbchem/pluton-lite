@@ -172,7 +172,7 @@ export class Engine {
       v: [1, 2].map((i) => Object.fromEntries(PARAMS.filter((p) => p.id.startsWith(`v${i}.`)).map((p) => [p.id.slice(3), INDEX[p.id]]))),
       f: [1, 2].map((i) => Object.fromEntries(PARAMS.filter((p) => p.id.startsWith(`f${i}.`)).map((p) => [p.id.slice(3), INDEX[p.id]]))),
       l: [1, 2].map((i) => Object.fromEntries(PARAMS.filter((p) => p.id.startsWith(`l${i}.`)).map((p) => [p.id.slice(3), INDEX[p.id]]))),
-      s: Array.from({ length: 8 }, (_, i) => [INDEX[`s${i + 1}.step`], INDEX[`s${i + 1}.on`]]),
+      s: Array.from({ length: 8 }, (_, i) => [INDEX[`s${i + 1}.step`], INDEX[`s${i + 1}.on`], INDEX[`s${i + 1}.dr`]]),
     };
     for (let i = 0; i < 6; i++) this.swell[i] = this.want[this.ids.d[i].hold];
     // In a Song your keys get a lane of their own (hand, set by song.js): past the drones' filters, at a loudness set against the song's. null = off.
@@ -248,10 +248,11 @@ export class Engine {
     for (let i = 0; i < p.length; i++) if (p[i] !== want[i]) { p[i] += (want[i] - p[i]) * k; if (Math.abs(p[i] - want[i]) < 1e-7 * (1 + Math.abs(want[i]))) p[i] = want[i]; }
     const kl = 1 - Math.exp(-TICK / sr / 0.03);
     this.touchs += (this.touch - this.touchs) * kl; if (this.tc) this.controller(TICK / sr);
+    const Q = this.seq, seqDr = Q.gate && Q.run && Q.i >= 0 ? want[ids.s[Q.i][2]] : 0;   // the drones this step holds down
     for (let i = 0; i < 6; i++) {
       const d = ids.d[i];
       this.lights[i] += (this.light[i] - this.lights[i]) * kl;
-      const goal = p[d.hold] || this.gates[i] || (patched[I['d1.gate'] + i] && m[I['d1.gate'] + i] > 0.02) ? 1 : R ? 0 : this.light[i], fade = p[d.rls] && goal < this.swell[i] ? p[d.rls] : p[d.fade], bent = p[d.bend] * this.lights[i];
+      const goal = p[d.hold] || this.gates[i] || seqDr >> i & 1 || (patched[I['d1.gate'] + i] && m[I['d1.gate'] + i] > 0.02) ? 1 : R ? 0 : this.light[i], fade = p[d.rls] && goal < this.swell[i] ? p[d.rls] : p[d.fade], bent = p[d.bend] * this.lights[i];
       this.swell[i] += (goal - this.swell[i]) * (first ? 1 : 1 - Math.exp(-TICK / sr / (fade * 0.35)));
       const C = this.chords, note = (C ? C.note(i, p[d.pitch]) : p[d.pitch]) + bent - (i < 4 ? p[d.volt] * 24 : p[d.low] * 36);
       if (i < 4) this.sw[i].tick(note, p[d.spread], p[d.drift], p[d.stack], p[d.mask], p[d.volt] > 0.5 ? Math.min(1, p[d.tangle] + (p[d.volt] - 0.5) * 1.3) : p[d.tangle], p, d.t1, sr, p[d.mods], bent);

@@ -247,7 +247,10 @@ export default async function synth(view, ctx) {
   // ---------------------------------------------------------- sequencer + keys
   const steps = [];
   const stepEl = (i) => { const on = h('button.sy-osc', { type: 'button', 'aria-label': `Step ${i} on or off`, onclick: () => set(`s${i}.on`, 1 - S.p[`s${i}.on`]) }); bind(`s${i}.on`, (v) => on.classList.toggle('on', !!v)); const el = h('div.sy-step', knob(`s${i}.step`, { label: String(i), tip: `Step ${i}: how many scale steps from the root` }), on); steps.push(el); return el; };
-  bind('seq.len', (v) => steps.forEach((s, i) => s.classList.toggle('off', i >= v)));
+  // which drones each step holds down: a chord on each drone, and they change by themselves. nums = [bit, the drone's number on this view]
+  const lanes = [steps], holdGrid = (nums) => { const cols = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => { const id = `s${i}.dr`, bs = nums.map(([b, n]) => h('button.sy-hold', { type: 'button', 'aria-label': `Step ${i} holds drone ${n}`, onclick: () => set(id, S.p[id] ^ 1 << b) })), el = h('div.sy-step', h('span.mono.micro', String(i)), bs); bind(id, (v) => bs.forEach((x, j) => { const on = !!(v >> nums[j][0] & 1); x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); })); own(el, id); return el; }); lanes.push(cols);
+    return h('div.sy-holds', h('div.sy-step', h('span.micro.faint', 'Step'), nums.map(([, n]) => h('span.mono.micro.sy-holdn', `Drone ${n}`))), cols); };
+  bind('seq.len', (v) => lanes.forEach((l) => l.forEach((s, i) => s.classList.toggle('off', i >= v))));
   const keysEl = h('div.sy-keys'), held = new Map(), octL = h('span.mono.small', '');   // held: key index → how it's held
   // Two layouts: a piano, or 'tuned' = only notes of the scale, an octave on the A row and the rest on the Q row. Tunings a piano can't play
   // (19 equal, harmonics...) are always 'tuned'.
@@ -354,11 +357,11 @@ export default async function synth(view, ctx) {
     g.clearRect(0, 0, 640, 128); g.strokeStyle = grad; g.lineWidth = 2; g.beginPath(); let st = 0; if (d) for (let i = 1; i < 160; i++) if (d[(si + i - 1) & 511] <= 0 && d[(si + i) & 511] > 0) { st = i; break; }   // start on a rising edge so it stands still
     for (let i = 0; i < 340; i++) { const y = 64 - (d ? d[(si + st + i) & 511] : 0) * 68; i ? g.lineTo(i / 339 * 640, y) : g.moveTo(0, y); } g.stroke();
   }
-  function idle() { trace(null); if (panel) panel.meter(null); spotNow(-1); bars.forEach((b) => b.style.setProperty('--v', 0)); steps.forEach((s) => s.classList.remove('now')); peak.className = 'led off'; lfoLed.forEach((l) => l.style.setProperty('--v', 0)); }
+  function idle() { trace(null); if (panel) panel.meter(null); spotNow(-1); bars.forEach((b) => b.style.setProperty('--v', 0)); lanes.forEach((l) => l.forEach((s) => s.classList.remove('now'))); peak.className = 'led off'; lfoLed.forEach((l) => l.style.setProperty('--v', 0)); }
   let soft = 1;
   function meter(m) {
     if (!alive || !ac) return; trace(m.scope, m.si); if (panel && cfg.panel) panel.meter(m); if (m.song) songNow(m.song); m.v.forEach((v, i) => bars[i] && bars[i].style.setProperty('--v', Math.min(1, Math.sqrt(v) * 1.1).toFixed(3)));
-    spotNow(m.spot ?? -1); steps.forEach((s, i) => s.classList.toggle('now', i === m.step)); m.lfo.forEach((v, i) => lfoLed[i].style.setProperty('--v', ((v + 1) / 2).toFixed(2))); soft = Math.min(m.cut, soft + 0.02); peak.className = 'led ' + (soft < 0.97 ? 'y' : Math.max(m.l, m.r) > 0.003 ? 'g' : 'off');
+    spotNow(m.spot ?? -1); lanes.forEach((l) => l.forEach((s, i) => s.classList.toggle('now', i === m.step))); m.lfo.forEach((v, i) => lfoLed[i].style.setProperty('--v', ((v + 1) / 2).toFixed(2))); soft = Math.min(m.cut, soft + 0.02); peak.className = 'led ' + (soft < 0.97 ? 'y' : Math.max(m.l, m.r) > 0.003 ? 'g' : 'off');
   }
 
   // ---------------------------------------------------------- the big knobs (Simple view)
@@ -572,12 +575,13 @@ export default async function synth(view, ctx) {
   const tpHow = {}, pad1 = canCatch() ? trackpad({ cfg, keepCfg, count: nTouch, noteAt, name: (i) => noteName(noteAt(i)).replace(/ .*/, ''), isRoot: (i) => i % SCALES[S.p.scale][1].length === 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches,
     play: (n, y, i) => { tpHow[i] = noteOn('tp' + i, n, y); did('key'); }, stop: (i) => noteOff('tp' + i, tpHow[i]), touch: (y) => send({ touch: y }), turn: (id, d) => { macro(id, Math.min(1, Math.max(-1, M[id] + d))); paintM(); if (!cfg.simple) paintAll(); } }) : null; if (pad1) ['scale', 'root'].forEach((k) => bind(k, () => pad1.redraw()));
   const arpSet = (o) => { Object.assign(cfg.arp, o); keepCfg(); upAll(); if (panel && cfg.panel) panel.tell(); else send({ arp: cfg.arp }); arpUI(); }, arpSel = h('select.sy-sel', { 'aria-label': 'Arpeggiator', title: 'Hold some keys and they play one after another, in time with the beat', onchange: () => { arpSet({ mode: +arpSel.value }); arpSel.blur(); } }, ARPS.map(([n, d], i) => h('option', { value: String(i), title: d }, i ? `Arpeggio: ${n.toLowerCase()}` : 'No arpeggio'))), arpRate = h('select.sy-sel', { 'aria-label': 'Arpeggio speed', title: 'How many notes in a beat', onchange: () => { arpSet({ rate: +arpRate.value }); arpRate.blur(); } }, [[0.5, '1 in 2 beats'], [1, '1 a beat'], [2, '2 a beat'], [4, '4 a beat'], [8, '8 a beat']].map(([v, l]) => h('option', { value: String(v) }, l))), arpUI = () => { arpSel.value = String(cfg.arp.mode); arpRate.value = String(cfg.arp.rate); arpRate.hidden = !cfg.arp.mode; if (panel) panel.touchUI(); };
-  const mine1 = solarPanel && solarPanel.own, side = panel ? h('div.gr-side', h('div.lbl-x', mine1 ? 'Extras: not on the panel' : 'Extras: not on the real machine', ctx.host || mine1 ? null : h('a.sy-get', { href: '/colorlab#solar', title: 'The same panel as an instrument in Ableton Live, on the Mac' }, 'Get it as an Ableton plugin')),
-    ...(mine1 ? [[1, 1], [2, 2], [3, 3], [4, 4]] : [[1, 1], [2, 2], [3, 4], [4, 5]]).map(([i, n]) => card(`Drone ${n}`, DC[i - 1], null, h('div.sy-knobs', ['pitch', 'spread', 'shape', 'drift', 'tangle', 'bend'].map((k) => knob(`d${i}.${k}`))), pick(`d${i}.stack`))),
-    ...[[5, mine1 ? 5 : 3], [6, 6]].map(([i, n]) => card(`Drone ${n}`, DC[i - 1], null, h('div.sy-knobs', ['ratio', 'cross', 'tone', 'bend'].map((k) => knob(`d${i}.${k}`))), pick(`d${i}.mode`))),
-    ...[[1, 'A'], [2, 'B']].map(([i, n]) => card(mine1 ? `Voice ${i}` : `VCO ${n}`, i === 1 ? 'magenta' : 'blue', pick(`v${i}.src`), h('div.sy-knobs', ['shape', 'detune', 'sub', 'glide'].map((k) => knob(`v${i}.${k}`))))),
+  const holdSay = () => h('p.small.muted', 'Tune a chord on each drone and switch its Hold off. Then light the drones each step should hold down, and press Run.'), mine1 = solarPanel && solarPanel.own, side = panel ? h('div.gr-side', h('div.lbl-x', mine1 ? 'Extras: not on the panel' : 'Extras: not on the real machine', ctx.host || mine1 ? null : h('a.sy-get', { href: '/colorlab#solar', title: 'The same panel as an instrument in Ableton Live, on the Mac' }, 'Get it as an Ableton plugin')),
+    card('Chords on the drones', 'pink', [flip('seq.on')], holdSay(), holdGrid([[0, 1], [1, 2], [4, 3], [2, 4], [3, 5], [5, 6]])),
+    ...[[1, 1], [2, 2], [3, 4], [4, 5]].map(([i, n]) => card(`Drone ${n}`, DC[i - 1], null, h('div.sy-knobs', ['pitch', 'spread', 'shape', 'drift', 'tangle', 'bend'].map((k) => knob(`d${i}.${k}`))), pick(`d${i}.stack`))),
+    ...[[5, 3], [6, 6]].map(([i, n]) => card(`Drone ${n}`, DC[i - 1], null, h('div.sy-knobs', ['ratio', 'cross', 'tone', 'bend'].map((k) => knob(`d${i}.${k}`))), pick(`d${i}.mode`))),
+    ...[[1, 'A'], [2, 'B']].map(([i, n]) => card(`VCO ${n}`, i === 1 ? 'magenta' : 'blue', pick(`v${i}.src`), h('div.sy-knobs', ['shape', 'detune', 'sub', 'glide'].map((k) => knob(`v${i}.${k}`))))),
     card('Filters', 'yellow', null, h('div.sy-knobs', knob('f1.drive', { label: 'Drive L' }), knob('f2.drive', { label: 'Drive R' }), knob('width'), knob('dirt')), h('div.row', pick('f1.mode', { label: 'Left filter type' }), pick('f2.mode', { label: 'Right filter type' }))),
-    mine1 ? null : card('Sequencer', 'pink', [flip('seq.on'), pick('seq.dir')], h('div.sy-knobs', knob('seq.gate'), knob('seq.len'), ...[6, 7, 8].map((i) => knob(`s${i}.step`))))) : null;
+    card('Sequencer', 'pink', [flip('seq.on'), pick('seq.dir')], h('div.sy-knobs', knob('seq.gate'), knob('seq.len'), ...[6, 7, 8].map((i) => knob(`s${i}.step`))))) : null;
 
   // ---------------------------------------------------------- the panel
   const root = h('div.sy' + (cfg.simple ? '.simple' : '') + (cfg.panel ? '.panel' : ''));
@@ -595,7 +599,7 @@ export default async function synth(view, ctx) {
     full(h('div.sy-g4', [1, 2, 3, 4].map(swarm))),
     full(h('div.sy-g4', clash(5), clash(6), voice(1), voice(2))),
     full(h('div.sy-g4', filt(1), filt(2), card('Movement', 'white', null, h('div.sy-move', h('div.stack', wave(1), wave(2)), stick())), card('Output', 'white', null, h('div.sy-knobs', knob('width'), knob('dirt'))))),
-    full(h('div.sy-g2', card('Sequencer', 'pink', [flip('seq.on'), pick('seq.dir')], h('div.sy-seq', h('div.sy-steps', [1, 2, 3, 4, 5, 6, 7, 8].map(stepEl)), h('div.sy-knobs', knob('seq.bpm'), knob('seq.len'), knob('seq.gate')))), h('div.sy-g2', fxCard(1), fxCard(2)))),
+    full(h('div.sy-g2', card('Sequencer', 'pink', [flip('seq.on'), pick('seq.dir')], h('div.sy-seq', h('div.sy-steps', [1, 2, 3, 4, 5, 6, 7, 8].map(stepEl)), h('div.sy-knobs', knob('seq.bpm'), knob('seq.len'), knob('seq.gate')), h('div.lbl-x', 'Chords on the drones'), holdSay(), holdGrid([1, 2, 3, 4, 5, 6].map((n) => [n - 1, n])))), h('div.sy-g2', fxCard(1), fxCard(2)))),
     adv(card('Patch cables', 'teal', h('button.btn.sm', { type: 'button', onclick: () => { if (S.cables.length) { keepUndo(); S.cables = []; recable(); } } }, 'Unplug all'), bay, list)));
   view.append(root); songSay.append(songTxt); built = true; addSectionResets(root, (t, card) => { if (!song && card.closest('.sy > .adv, .sy > .gr-wrap')) keepUndo(); }); paintGrid(); drawBeats(); mineUI();
   bay.append(h('div', h('div.lbl-x', 'Outputs'), h('div.sy-jacks', OUTS.map((o) => jack('o', o)))), h('div', h('div.lbl-x', 'Inputs'), h('div.sy-jacks', INS.map((o) => jack('i', o)))), svg);

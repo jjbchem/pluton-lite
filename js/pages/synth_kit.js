@@ -6,7 +6,7 @@ import { toValue, toPos } from '../synth/spec.js';
 export function turnable(el, p, get, put, { home = () => p.def, drag = () => {}, paint = () => {} } = {}) {
   let y0 = 0, x0 = 0, on = false, wh = 0; const whole = p.step || p.options || p.toggle, go = (x) => { put(toValue(p, x)); paint(); };
   el.setAttribute('role', 'slider'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-valuemin', p.min); el.setAttribute('aria-valuemax', p.max);
-  el.addEventListener('pointerdown', (e) => { if (e.button || e.target.closest('[data-reset]')) return; e.preventDefault(); el.focus({ preventScroll: true }); el.setPointerCapture(e.pointerId); on = true; y0 = e.clientY; x0 = toPos(p, get()); drag(true); });
+  el.addEventListener('pointerdown', (e) => { if (e.button || onDot(e)) return; e.preventDefault(); el.focus({ preventScroll: true }); el.setPointerCapture(e.pointerId); on = true; y0 = e.clientY; x0 = toPos(p, get()); drag(true); });
   el.addEventListener('pointermove', (e) => { if (!on) return; const f = e.shiftKey ? 1400 : 170; x0 = Math.min(1, Math.max(0, x0 + (y0 - e.clientY) / f)); y0 = e.clientY; go(x0); });
   const end = () => { if (on) { on = false; drag(false); } }; el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   el.addEventListener('wheel', (e) => { if (document.activeElement !== el) return; e.preventDefault(); wh -= e.deltaY; if (whole) { if (Math.abs(wh) < 30) return; put(get() + Math.sign(wh)); wh = 0; paint(); } else { go(toPos(p, get()) + wh / (e.shiftKey ? 12000 : 1600)); wh = 0; } }, { passive: false });
@@ -20,6 +20,13 @@ export function turnable(el, p, get, put, { home = () => p.def, drag = () => {},
 
 // On a drawing, touch-action alone doesn't stop a finger on a control from scrolling the page. what = the controls that keep the finger to themselves; taps still work
 export function keepTouch(el, what) { let mine = false; el.addEventListener('touchstart', (e) => { mine = !!e.target.closest?.(what); }, { passive: true }); el.addEventListener('touchmove', (e) => { if (mine && e.cancelable) e.preventDefault(); }, { passive: false }); }
+
+// The little reset dot drawn on a knob. A phone gives a finger to the smallest thing near it: unless it's really on a dot that shows, it meant the knob
+export function dotTouch(b, el) {
+  b.addEventListener('pointerdown', (e) => { const r = b.firstChild.getBoundingClientRect(); b.missed = e.pointerType === 'touch' && (!(el.moved && el.moved()) || Math.hypot(e.clientX - r.x - r.width / 2, e.clientY - r.y - r.height / 2) > r.width / 2); if (b.missed) return; e.stopPropagation(); e.preventDefault(); });
+  b.addEventListener('click', (e) => { e.stopPropagation(); if (!b.missed) el.reset(); });
+}
+export const onDot = (e) => { const b = e.target.closest('[data-reset]'); return !!b && !b.missed; };
 
 // ---- resets. Anything with data-rs has reset(); a section or an instrument resets whatever is inside it
 const ARROW = '↺';
