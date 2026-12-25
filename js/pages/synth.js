@@ -2,7 +2,7 @@
 // which runs in the browser's audio thread (../synth/worklet.js). Nothing leaves the computer.
 import { h, icon, clear, api, toast, saveFile, modal, input, confirmBox, seg } from '../ui.js';
 import { PARAMS, INDEX, OUTS, INS, FX, SCALES, ROOTS, MAX_CABLES, EMPTY, rigged, toValue, toPos, clean, cleanPatch, stepToNote, noteToHz } from '../synth/spec.js';
-import { FACTORY } from '../synth/patches.js';
+import { FACTORY, PATCH_KINDS } from '../synth/patches.js';
 import { MOODS, LENGTHS, KINDS, KEYSOUNDS, MIX, FORMS, STYLES, MOMENTS, firstForm, styleOf } from '../synth/moods.js';
 import { CHORDS, CHORDSOUNDS, chordOf, padsOf } from '../synth/chords.js';
 import { PADS, KITS, BEATS, DRUMS, MAXBARS, cleanBeat } from '../synth/drums.js';
@@ -309,7 +309,7 @@ export default async function synth(view, ctx) {
   const undoBtn = h('button.btn.sm', { type: 'button', disabled: true, title: 'Back to the patch before this one', onclick: () => { const q = past.pop(); if (q) { load(q.S, q.name, false, q.orig); undoBtn.disabled = !past.length; } } }, 'Back');
   function drawName() {
     clear(sel); const mine = saved.map((s) => h('option', { value: 'm' + s.id }, s.name)); if (mine.length) sel.append(h('optgroup', { label: 'My patches' }, mine));
-    sel.append(h('optgroup', { label: 'Built in' }, FACTORY.map((f, i) => h('option', { value: 'f' + i }, f.name))));
+    PATCH_KINDS.forEach(([k, t]) => sel.append(h('optgroup', { label: t }, FACTORY.map((f, i) => f.kind === k ? h('option', { value: 'f' + i }, f.name) : null))));
     const m = saved.find((s) => s.name === name), f = FACTORY.findIndex((x) => x.name === name);
     if (m) sel.value = 'm' + m.id; else if (f >= 0) sel.value = 'f' + f; else { sel.prepend(h('option', { value: '' }, name || 'Untitled')); sel.value = ''; }
     tilesNow(); about.textContent = song ? '' : m ? '' : f >= 0 ? FACTORY[f].d : name === ZERO ? 'Nothing sounds until you turn something up.' : name === 'Surprise' ? 'A chance patch. Save it if you like it.' : ''; delBtn.hidden = !m;
@@ -387,12 +387,13 @@ export default async function synth(view, ctx) {
   }
   const buildEl = h('button.sy-build', { type: 'button', 'aria-label': 'Build: hold to swell', title: 'Hold it and everything swells. Let go and it falls back' }, h('b', 'Build'), h('span', 'Hold, then let go'));
   buildEl.addEventListener('pointerdown', (e) => { e.preventDefault(); buildEl.setPointerCapture(e.pointerId); build(true); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) buildEl.addEventListener(t, () => build(false));
-  const tiles = h('div.sy-tiles');
+  const tiles = h('div.sy-sounds');
   function drawTiles() {
     clear(tiles); const tile = (key, t, d, go) => h('button.sy-tile', { type: 'button', dataset: { key }, onclick: () => { go(); power(true); did('sound'); } }, h('b', t), h('span', d));
-    SOUNDS.forEach(([p, t, d]) => tiles.append(tile(p, t, d, () => load(FACTORY.find((f) => f.name === p), p)))); saved.forEach((s) => tiles.append(tile(s.name, s.name, 'Yours', () => load(s.params, s.name)))); tilesNow();
+    const part = (t, list) => { if (list.length) tiles.append(h('div.sy-kind', t), h('div.sy-tiles', list)); }, of = (p) => FACTORY.find((f) => f.name === p);
+    part('Yours', saved.map((s) => tile(s.name, s.name, 'Saved by you', () => load(s.params, s.name)))); PATCH_KINDS.forEach(([k, t]) => part(t, SOUNDS.filter(([p]) => of(p).kind === k).map(([p, n, d]) => tile(p, n, d, () => load(of(p), p))))); tilesNow();
   }
-  function tilesNow() { [...tiles.children].forEach((t) => { const on = !song && t.dataset.key === name; t.classList.toggle('on', on); t.setAttribute('aria-pressed', String(on)); }); }
+  function tilesNow() { tiles.querySelectorAll('.sy-tile').forEach((t) => { const on = !song && t.dataset.key === name; t.classList.toggle('on', on); t.setAttribute('aria-pressed', String(on)); }); }
 
   // ---------------------------------------------------------- the song that writes itself
   const HIGHT = { drift: 0.22, gather: 0.42, rise: 0.7, breath: 0.3, peak: 1, release: 0.5, end: 0.16, groove: 0.6, bare: 0.24, wave: 0.65 };

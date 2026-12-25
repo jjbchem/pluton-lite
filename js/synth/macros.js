@@ -12,8 +12,11 @@ export const MACROS = [   // [id, name, left end, right end, colour, what it doe
 ];
 export const FLAT = Object.fromEntries(MACROS.map((m) => [m[0], 0]));
 export const SOUNDS = [   // plain names for built-in patches, for people who don't know them yet: [patch, name, what to expect]
-  ['Long Shadow', 'Cinematic', 'Deep and epic'], ['First Light', 'Warm', 'Gentle, a good start'], ['Ice Choir', 'Icy', 'High and glassy'], ['Tidal Lock', 'Ocean', 'Slow waves'],
+  ['Jay’s patch', 'Jay’s patch', 'Chords play, you lead'], ['Long Shadow', 'Cinematic', 'Deep and epic'], ['First Light', 'Warm', 'Gentle, a good start'], ['Ice Choir', 'Icy', 'High and glassy'], ['Tidal Lock', 'Ocean', 'Slow waves'],
   ['Kuiper Drift', 'Dusty', 'Old and lonely'], ['Furnace', 'Heavy', 'Loud and burning'], ['Hydra', 'Pulse', 'A melody plays itself'], ['Alloy Bells', 'Bells', 'Metal, for the keys'],
+  ['Paper Harp', 'Paper Harp', 'Soft plucked strings'], ['Velvet Organ', 'Velvet Organ', 'Warm and churchy'], ['Brass Sunrise', 'Brass Sunrise', 'Big horns that swell'], ['Whale Song', 'Whale Song', 'Slides between notes'], ['Night Bass', 'Night Bass', 'Deep and punchy'], ['Music Box', 'Music Box', 'Tiny and wobbly'], ['Lone Voice', 'Lone Voice', 'Sings, with a tremble'], ['Attic Piano', 'Attic Piano', 'Dusty and close'],
+  ['Night Drive', 'Night Drive', 'A driving bass line'], ['Clockwork Garden', 'Clockwork Garden', 'Little notes, never the same'], ['Acid Drip', 'Acid Drip', 'Squelchy and moving'], ['Temple Bells', 'Temple Bells', 'Slow bells, wide space'], ['Heartbeat', 'Heartbeat', 'A pulse under a warm pad'], ['Northern Lights', 'Northern Lights', 'Colours that drift'], ['Falling Stars', 'Falling Stars', 'Notes that shatter'], ['Between the Notes', 'Between the Notes', 'Strange but sweet'],
+  ['Golden Hour', 'Golden Hour', 'Bright and happy'], ['Storm at Sea', 'Storm at Sea', 'Wind, waves and dread'], ['Foghorn', 'Foghorn', 'A harbour at night'],
 ];
 export const BUILD = { bright: 0.6, space: 0.15, move: 0.2, grit: 0.25, thick: 0.25, soft: 0 };   // what holding the Build pad adds at full
 
@@ -25,7 +28,7 @@ export function applyMacros(base, m) {
   for (const i of [1, 2]) {
     set(`f${i}.cut`, clamp(b[`f${i}.cut`] * Math.pow(2, 2.2 * br), Math.min(110, b[`f${i}.cut`]), 14000));
     set(`f${i}.drive`, up(b[`f${i}.drive`], 0.75, gr)); set(`f${i}.res`, Math.min(Math.max(0.8, b[`f${i}.res`]), b[`f${i}.res`] * (1 + 0.35 * gr)));
-    set(`l${i}.rate`, b[`l${i}.rate`] * Math.pow(3.5, mv));
+    set(`l${i}.rate`, b[`l${i}.rate`] * Math.pow(b[`l${i}.rate`] > 3 ? 1.35 : 3.5, mv));   // a tremble stays a tremble
     set(`v${i}.sub`, up(b[`v${i}.sub`], 0.7, th)); set(`v${i}.detune`, th > 0 ? Math.max(b[`v${i}.detune`], b[`v${i}.detune`] + (0.24 - b[`v${i}.detune`]) * th) : b[`v${i}.detune`] * (1 + th));
     set(`v${i}.attack`, clamp(b[`v${i}.attack`] * Math.pow(so > 0 ? 14 : 30, so), Math.min(0.003, b[`v${i}.attack`]), Math.max(4, b[`v${i}.attack`]))); set(`v${i}.release`, clamp(b[`v${i}.release`] * Math.pow(2.5, so), Math.min(0.08, b[`v${i}.release`]), Math.max(9, b[`v${i}.release`]))); set(`v${i}.sustain`, so > 0 ? Math.max(b[`v${i}.sustain`], up(b[`v${i}.sustain`], 0.75, so)) : b[`v${i}.sustain`] * (1 + so * 0.75));
     set(`v${i}.level`, b[`v${i}.level`] * quiet * (1 - 0.35 * Math.max(0, so) * (1 - b[`v${i}.sustain`])));   // a held note is louder than a plucked one

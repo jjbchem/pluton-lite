@@ -3,13 +3,13 @@
 import { SCALES } from './spec.js';
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), TAU = Math.PI * 2, mod = (x) => ((x % 12) + 12) % 12, hz = (n) => 440 * Math.pow(2, (n - 69) / 12);
-const SEVEN = { 0: 2, 3: 2, 4: 1, 7: 2, 8: 1, 9: 1, 10: 2, 11: 1, 12: 2 };   // scales that can't make ordinary chords borrow them from major or minor
+const SEVEN = { 0: 2, 3: 2, 4: 1, 7: 2, 8: 1, 9: 1, 10: 2, 11: 1, 12: 2 };   // scales that can't make ordinary chords borrow them from major or minor. Mixolydian ♭6 (14) makes its own, with a true fifth on its sixth step
 export const CHORDSOUNDS = [['Warm', 'Soft and round'], ['Strings', 'Brighter, swells in slowly'], ['Organ', 'Plain and steady'], ['Choir', 'Like voices']];   // saved as numbers: new entries at the END
 export const CHORDS = { sound: 0, level: 0.5 };
 const LOOK = [{ a: 0.09, r: 0.7, det: 0.0035, cut: 3.2, base: 260, g: 1 }, { a: 0.4, r: 1.1, det: 0.005, cut: 7, base: 700, g: 0.8 }, { a: 0.02, r: 0.25, det: 0.0008, cut: 0, base: 0, g: 0.62 }, { a: 0.25, r: 0.9, det: 0.006, cut: 0, base: 0, g: 1.5 }];
 
 const degrees = (scale) => SCALES[scale in SEVEN ? SEVEN[scale] : scale][1];
-export function chordOf(scale, root, step) { const c = degrees(scale), at = (q) => c[q % 7] + 1200 * Math.floor(q / 7); return [0, 2, 4].map((q) => root + at(step + q) / 100); }   // root, third, fifth
+export function chordOf(scale, root, step) { const c = degrees(scale), at = (q) => c[q % 7] + 1200 * Math.floor(q / 7), up = scale === 14 && ((step % 7) + 7) % 7 === 5 ? -1 : 0; return [0, 2, 4].map((q) => root + at(step + q) / 100 + (q === 4 ? up : 0)); }   // root, third, fifth
 export function padsOf(scale, root) {   // the chords with a true fifth, the ones that rest: [step, root, minor]
   const out = []; for (let s = 0; s < 7; s++) { const [a, b, c] = chordOf(scale, root, s); if (Math.abs(c - a - 7) < 0.1) out.push([s, mod(Math.round(a)), Math.round(b - a) === 3 ? 1 : 0]); } return out;
 }

@@ -4,7 +4,7 @@ import { h, clear, icon, modal } from '../ui.js';
 const STEPS = [   // at = what lights up, want = the thing to try ('' = just read)
   { t: 'Start here', b: 'You don’t need to know any music. The bright keys always fit together, and nothing here can break: Back undoes a sound change. Turn your speakers down a little, then press Next.', want: '' },
   { t: 'Turn it on', b: 'Press the round button. It may start humming right away. That steady note is called a drone. It’s the floor everything else stands on.', at: '.sy-power', want: 'power' },
-  { t: 'Pick a sound', b: 'Click Cinematic. Each tile is a whole instrument, already set up.', at: '.sy-tiles', want: 'sound' },
+  { t: 'Pick a sound', b: 'Click Cinematic. Each tile is a whole instrument, already set up.', at: '.sy-sounds', want: 'sound' },
   { t: 'Turn a knob', b: 'Press on Brightness and drag up, slowly. Then drag down. Up is clear and close, down is dark and far away. This one knob changes the mood the most.', at: '[data-m="bright"]', want: 'bright' },
   { t: 'Make the room bigger', b: 'Drag Space up. Now it sounds like a cathedral. Double-click any knob to put it back in the middle.', at: '[data-m="space"]', want: 'space' },
   { t: 'Play a note', b: 'Hold any bright key with the mouse, or press its letter on your keyboard. Count to three, let go, and listen to it fade. Then try another bright one. Always in tune shows only keys that fit. Slow is good. The gaps are part of the music.', at: '.sy-keys', want: 'key' },

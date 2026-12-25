@@ -16,6 +16,7 @@ export const SCALES = [   // cents above the root, one octave
   ['19 equal', Array.from({ length: 19 }, (_, i) => i * 1200 / 19)],
   ['Five equal', [0, 240, 480, 720, 960]],
   ['Lydian', [0, 200, 400, 600, 700, 900, 1100]],
+  ['Mixolydian ♭6', [0, 200, 400, 500, 700, 800, 1000]],   // major below, minor above: the great slow drone performances live here
 ];
 export const ROOTS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 
@@ -252,4 +253,6 @@ for (const id of ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'v1', 'v2']) EMPTY.p[`${id
 Object.assign(EMPTY.p, { 'x1.type': 4, 'x2.type': 1, 'x1.a': 0.5, 'x1.b': 0.5, 'x1.c': 0.5, 'x2.a': 0.5, 'x2.b': 0.5, 'x2.c': 0.5, blend: 0, 'seq.len': 5, rig: 1, 'keys.duo': 0, 'l1.tri': 1, 'l2.tri': 1, 'v1.wave': 1, 'v2.wave': 1, 'x1.mix': 0.5, 'x2.mix': 0.5, 'd5.mode': 4, 'd6.mode': 4, 'd5.tone': 0.85, 'd6.tone': 0.85 });
 for (let i = 1; i <= 4; i++) Object.assign(EMPTY.p, { [`d${i}.shape`]: 0.5, [`d${i}.stack`]: STACKS.length - 1, [`d${i}.bend`]: 12 });
 // Any other sound, wired the machine's way: it keeps sounding as it did
-export function rigged(q) { const s = cleanPatch(q); if (s.p.rig) return s; s.p.rig = 1; if (!s.cables.some((c) => c[1] === 'v2.pitch')) s.p['v2.fma'] = 0; return s; }
+export function rigged(q) { const s = cleanPatch(q); if (s.p.rig) return s; s.p.rig = 1; if (!s.cables.some((c) => c[1] === 'v2.pitch')) s.p['v2.fma'] = 0;
+  for (const v of ['v1', 'v2']) if (s.p[v + '.src'] === 1 && !s.cables.some((c) => c[1] === v + '.volt') && s.cables.length < MAX_CABLES) s.cables.push(['seqcv', v + '.volt', 1]);   // a voice the sequencer played by itself needs its cable here
+  return s; }
